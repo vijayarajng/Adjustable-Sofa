@@ -196,3 +196,18 @@ configure_endpoint_buffers:
           max: 10
           step: 0.1
           mode: box
+get_dashboard_yaml:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          integration: adjustable_sofa
+    presets:
+      default: "0, 55, 90, 100"
+      selector:
+        text:
+    show_seats:
+      default: true
+      selector:
+        boolean:

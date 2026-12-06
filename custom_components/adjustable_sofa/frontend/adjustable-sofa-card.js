@@ -769,11 +769,278 @@
       this._form.data = { show_positions: true, ...this._config };
     }
   }
+  // Quick controls: preset positions, Open/Stop/Close, Connection and individual seats,
+  // built from the sofa's own cover entities. Needs no other custom cards.
+  const QUICK_DEFAULT_PRESETS = [0, 55, 90, 100];
+  function quickPresets(value) {
+    if (!Array.isArray(value)) return QUICK_DEFAULT_PRESETS.slice();
+    const presets = [];
+    for (const item of value) {
+      const number = typeof item === "string" && item.trim() === "" ? NaN : Number(item);
+      if (Number.isInteger(number) && number >= 0 && number <= 100 && !presets.includes(number)) presets.push(number);
+    }
+    return presets.length ? presets.slice(0, 6) : QUICK_DEFAULT_PRESETS.slice();
+  }
+  globalThis.AdjustableSofaQuickPresets = quickPresets;
+
+  function quickEl(tag, props = {}, ...children) {
+    const node = document.createElement(tag);
+    for (const [key, value] of Object.entries(props)) {
+      if (key === "text") node.textContent = value;
+      else if (key === "class") node.className = value;
+      else node.setAttribute(key, value);
+    }
+    node.append(...children);
+    return node;
+  }
+
+  class SofaQuickCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._info = null;
+      this._resolving = false;
+      this._retryAt = 0;
+      this._error = "";
+      this._seatsOpen = false;
+      this._blocks = [];
+      this._connection = null;
+      this._seatsButton = null;
+      this._seatsEl = null;
+      this.shadowRoot.innerHTML = [
+        "<style>",
+        ":host{display:block;color:var(--primary-text-color);font-family:var(--ha-font-family-body,var(--primary-font-family,inherit))}ha-card{display:block;padding:12px}",
+        "button{border:1px solid var(--outline-color,var(--divider-color));border-radius:var(--ha-border-radius-md,8px);background:var(--input-fill-color,var(--secondary-background-color));color:var(--primary-text-color);padding:8px 10px;font:inherit;cursor:pointer;min-height:44px}",
+        "button:disabled{opacity:.45;cursor:default}button.active{background:var(--primary-color);color:var(--text-primary-color);border-color:var(--primary-color)}button.stop{color:var(--error-color)}",
+        ".block{display:grid;gap:8px;padding:8px 0}.block+.block{border-top:1px solid var(--divider-color)}",
+        ".head{display:flex;align-items:center;gap:12px;text-align:left;border:0;background:none;padding:4px;min-height:48px;width:100%}.head .title{flex:1;font-size:16px;font-weight:500}.head .state{color:var(--secondary-text-color);font-size:14px}",
+        ".presets,.actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.actions button,.toolbar button{display:flex;align-items:center;justify-content:center;gap:6px}",
+        ".toolbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid var(--divider-color)}.toolbar button:only-child{grid-column:1/-1}",
+        ".seats[hidden]{display:none}.seats{padding-top:4px}",
+        "p{margin:6px 0;font-size:13px;line-height:1.4;color:var(--secondary-text-color)}p:empty{display:none}p.error{color:var(--error-color)}",
+        "</style><ha-card><div id='content'></div><p id='status' role='status' aria-live='polite'></p></ha-card>",
+      ].join("");
+    }
+    static getConfigElement() { return document.createElement("adjustable-sofa-quick-card-editor"); }
+    static getStubConfig() { return { device_id: "", name: "All seats", presets: QUICK_DEFAULT_PRESETS.slice() }; }
+    getCardSize() { return 4 + (this._seatsOpen ? 3 * (this._info?.seats?.length || 0) : 0); }
+    getGridOptions() { return { columns: 12, rows: "auto" }; }
+    setConfig(config) {
+      if (!config || typeof config !== "object") throw new Error("Invalid configuration");
+      this._config = { ...config, presets: quickPresets(config.presets) };
+      this._info = null;
+      this._error = "";
+      this._retryAt = 0;
+      this._build();
+      this._update();
+      void this._resolve();
+    }
+    set hass(hass) {
+      this._hass = hass;
+      void this._resolve();
+      this._update();
+    }
+    async _resolve() {
+      if (!this._hass || !this._config.device_id || this._info || this._resolving || Date.now() < this._retryAt) return;
+      this._resolving = true;
+      const device = this._config.device_id;
+      try {
+        const info = await this._hass.callWS({ type: "adjustable_sofa/hold", device_id: device, action: "info" });
+        if (this._config.device_id !== device) return;
+        this._info = info;
+        this._error = "";
+        this._build();
+      } catch (error) {
+        if (this._config.device_id === device) {
+          this._error = error.message || "Could not load the sofa. Check the selected device.";
+          this._retryAt = Date.now() + 5000;
+        }
+      } finally {
+        this._resolving = false;
+        this._update();
+        if (this._config.device_id !== device) void this._resolve();
+      }
+    }
+    _action(icon, label, onClick) {
+      const button = quickEl("button", { type: "button" }, quickEl("ha-icon", { icon }), quickEl("span", { text: label }));
+      button.onclick = onClick;
+      return button;
+    }
+    _block(entity, title, icon) {
+      const block = { entity, title };
+      block.state = quickEl("span", { class: "state" });
+      block.head = quickEl("button", { class: "head", type: "button", "aria-label": title + " details" },
+        quickEl("ha-icon", { icon }), quickEl("span", { class: "title", text: title }), block.state);
+      block.head.onclick = () => this._moreInfo(entity);
+      const presets = quickEl("div", { class: "presets", role: "group", "aria-label": title + " preset positions" });
+      block.presets = this._config.presets.map((value) => {
+        const button = quickEl("button", { type: "button", text: value + "%", "aria-label": title + " " + value + " percent" });
+        button.onclick = () => this._call("cover", "set_cover_position", { entity_id: entity, position: value });
+        presets.append(button);
+        return { value, button };
+      });
+      const make = (icon, label, service, cls) => {
+        const button = this._action(icon, label, () => this._call("cover", service, { entity_id: entity }));
+        button.setAttribute("aria-label", title + " " + label.toLowerCase());
+        if (cls) button.classList.add(cls);
+        return button;
+      };
+      block.open = make("mdi:arrow-expand-horizontal", "Open", "open_cover");
+      block.stop = make("mdi:stop", "Stop", "stop_cover", "stop");
+      block.close = make("mdi:arrow-collapse-horizontal", "Close", "close_cover");
+      block.element = quickEl("section", { class: "block" }, block.head, presets,
+        quickEl("div", { class: "actions" }, block.open, block.stop, block.close));
+      this._blocks.push(block);
+      return block.element;
+    }
+    _build() {
+      const content = this.shadowRoot.getElementById("content");
+      content.textContent = "";
+      this._blocks = [];
+      this._connection = null;
+      this._seatsButton = null;
+      this._seatsEl = null;
+      if (!this._config.device_id || !this._info) return;
+      const seats = Array.isArray(this._info.seats) ? this._info.seats : [];
+      if (this._info.all_seats_entity) {
+        content.append(this._block(this._info.all_seats_entity, this._config.name || "All seats", "mdi:sofa"));
+      } else if (seats.length === 1) {
+        content.append(this._block(seats[0].entity_id, seats[0].name, "mdi:sofa"));
+      }
+      const toolbar = quickEl("div", { class: "toolbar" });
+      this._connection = this._action("mdi:bluetooth-connect", "Connection", () => this._toggleConnection());
+      toolbar.append(this._connection);
+      const showSeats = this._config.show_seats !== false && seats.length > 1;
+      if (showSeats) {
+        this._seatsButton = this._action("mdi:seat-outline", "Individual seats", () => {
+          this._seatsOpen = !this._seatsOpen;
+          this._update();
+        });
+        toolbar.append(this._seatsButton);
+      }
+      content.append(toolbar);
+      if (showSeats) {
+        this._seatsEl = quickEl("div", { class: "seats" });
+        for (const seat of seats) this._seatsEl.append(this._block(seat.entity_id, seat.name, "mdi:seat-outline"));
+        content.append(this._seatsEl);
+      }
+      if (!this._blocks.length) {
+        content.append(quickEl("p", { text: "No calibrated seats yet. Calibrate each seat in the Adjustable Sofa card to enable position controls." }));
+      }
+    }
+    _update() {
+      const status = this.shadowRoot.getElementById("status");
+      status.classList.toggle("error", !!this._error);
+      status.textContent = !this._config.device_id ? "Choose a sofa in the card editor."
+        : this._error || (this._info ? "" : "Loading…");
+      const hass = this._hass;
+      if (!hass || !this._info) return;
+      for (const block of this._blocks) {
+        const state = hass.states[block.entity];
+        const available = !!state && state.state !== "unavailable";
+        const position = available && typeof state.attributes.current_position === "number" ? Math.round(state.attributes.current_position) : null;
+        const moving = available && (state.state === "opening" || state.state === "closing");
+        block.state.textContent = !available ? "Unavailable"
+          : moving ? (state.state === "opening" ? "Opening…" : "Closing…")
+          : position === null ? "Position unknown" : position + "%";
+        for (const { value, button } of block.presets) {
+          const active = available && !moving && position === value;
+          button.disabled = !available;
+          button.classList.toggle("active", active);
+          button.setAttribute("aria-pressed", String(active));
+        }
+        block.open.disabled = block.stop.disabled = block.close.disabled = !available;
+      }
+      if (this._connection) {
+        const motion = hass.states[this._info.motion_entity];
+        const available = !!motion && motion.state !== "unavailable";
+        const on = motion?.state === "on";
+        const connecting = on && motion.attributes.connection_state === "connecting";
+        this._connection.lastChild.textContent = !available ? "Unavailable" : connecting ? "Connecting…" : on ? "Connected" : "Disconnected";
+        this._connection.disabled = !available;
+        this._connection.classList.toggle("active", on);
+        this._connection.setAttribute("aria-pressed", String(on));
+      }
+      if (this._seatsButton) {
+        this._seatsButton.classList.toggle("active", this._seatsOpen);
+        this._seatsButton.setAttribute("aria-expanded", String(this._seatsOpen));
+        this._seatsEl.hidden = !this._seatsOpen;
+      }
+    }
+    _moreInfo(entityId) {
+      this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
+    }
+    _toggleConnection() {
+      const entity = this._info.motion_entity;
+      const on = this._hass.states[entity]?.state === "on";
+      return this._call("switch", on ? "turn_off" : "turn_on", { entity_id: entity });
+    }
+    async _call(domain, service, data) {
+      if (!this._hass) return;
+      this._error = "";
+      try { await this._hass.callService(domain, service, data); }
+      catch (error) { this._error = error.message || String(error); }
+      this._update();
+    }
+  }
+
+  class SofaQuickCardEditor extends HTMLElement {
+    setConfig(config) {
+      this._config = { ...config };
+      const current = quickPresets(config.presets);
+      const typed = quickPresets(String(this._presetsText ?? "").split(/[\s,]+/).filter(Boolean));
+      // Keep what the user is typing unless the config changed from elsewhere (e.g. YAML).
+      if (this._presetsText === undefined || typed.join() !== current.join()) this._presetsText = current.join(", ");
+      this._render();
+    }
+    set hass(hass) { this._hass = hass; this._render(); }
+    _render() {
+      if (!this._hass || !this._config) return;
+      if (!this._form) {
+        this._form = document.createElement("ha-form");
+        this._form.schema = [
+          { name: "device_id", required: true, selector: { device: { integration: "adjustable_sofa" } } },
+          { name: "name", selector: { text: {} } },
+          { name: "presets", selector: { text: {} } },
+          { name: "show_seats", selector: { boolean: {} } },
+        ];
+        const labels = {
+          device_id: "Sofa",
+          name: "Title for the all seats control",
+          presets: "Preset positions (percentages, comma separated, up to 6)",
+          show_seats: "Show individual seats",
+        };
+        this._form.computeLabel = (field) => labels[field.name] || field.name;
+        this._form.addEventListener("value-changed", (event) => {
+          const value = event.detail.value;
+          this._presetsText = value.presets ?? this._presetsText;
+          const config = {
+            ...this._config,
+            device_id: value.device_id,
+            show_seats: value.show_seats,
+            presets: quickPresets(String(this._presetsText).split(/[\s,]+/).filter(Boolean)),
+          };
+          if (value.name) config.name = value.name; else delete config.name;
+          this._config = config;
+          this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
+        });
+        this.append(this._form);
+      }
+      this._form.hass = this._hass;
+      this._form.data = { name: "", show_seats: true, ...this._config, presets: this._presetsText ?? "" };
+    }
+  }
+  if (!customElements.get("adjustable-sofa-quick-card")) customElements.define("adjustable-sofa-quick-card", SofaQuickCard);
+  if (!customElements.get("adjustable-sofa-quick-card-editor")) customElements.define("adjustable-sofa-quick-card-editor", SofaQuickCardEditor);
   if (!customElements.get("adjustable-sofa-card")) customElements.define("adjustable-sofa-card", SofaCard);
   if (!customElements.get("adjustable-sofa-card-editor")) customElements.define("adjustable-sofa-card-editor", SofaCardEditor);
   globalThis.customCards = globalThis.customCards || [];
   if (!globalThis.customCards.some((card) => card.type === "adjustable-sofa-card")) {
     globalThis.customCards.push({ type: "adjustable-sofa-card", name: "Adjustable Sofa", description: "Select seats together. Hold in jog mode; tap to start or interrupt in one-touch mode.", preview: true });
+  }
+  if (!globalThis.customCards.some((card) => card.type === "adjustable-sofa-quick-card")) {
+    globalThis.customCards.push({ type: "adjustable-sofa-quick-card", name: "Adjustable Sofa Quick Controls", description: "Preset positions, Open/Stop/Close, connection and individual seats. No other custom cards needed.", preview: false });
   }
 })();
 

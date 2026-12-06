@@ -28,7 +28,7 @@ from .selection import selection_schema
 async def websocket_hold(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    from . import _runtime
+    from . import _runtime, device_entities
 
     try:
         runtime = _runtime(hass, msg["device_id"])
@@ -62,6 +62,12 @@ async def websocket_hold(
                     ),
                     "section_count": runtime.controller.count,
                     "config_entry_id": entry.entry_id,
+                    # Used by the Quick controls card; covers exist once calibrated.
+                    **{
+                        key: value
+                        for key, value in device_entities(hass, runtime).items()
+                        if key != "motion_entity"
+                    },
                 },
             )
         elif msg["action"] == "prepare":

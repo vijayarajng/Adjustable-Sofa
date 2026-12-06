@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+Add an Adjustable Sofa Quick Controls card with preset positions (default
+0/55/90/100%), Open/Stop/Close, a Connection button and a collapsed Individual
+seats section. It uses the sofa's own cover entities, follows the configured seat
+count and mapping, and needs no other custom cards. The dashboard info request now
+also returns the all seats and per-seat cover entity IDs.
+
+Add a `get_dashboard_yaml` action that returns paste-ready YAML built only from
+Home Assistant's standard cards, using the sofa's real entity IDs and seat names.
+It reads entity IDs only and sends no sofa commands.
+
+Declare `http` as an `after_dependencies` entry, as `hassfest` requires. Add HACS
+metadata, the HACS-first install instructions and a validation workflow.
+
+Add Python tests for the YAML builder and jsdom tests for the new card
+(`tests/`). Not yet run inside a live Home Assistant instance.
+
 ## 0.11.0
 
 Add separate 0–10 s opening/closing endpoint buffers per original controller

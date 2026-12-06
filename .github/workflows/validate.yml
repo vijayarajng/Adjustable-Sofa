@@ -21,6 +21,21 @@ jobs:
         with:
           category: integration
 
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dashboard YAML builder
+        run: |
+          python3 -m pip install pyyaml
+          python3 -m unittest discover -s tests -v
+      - name: Quick controls card
+        working-directory: tests
+        run: |
+          npm install --no-audit --no-fund
+          npm test
+
   hassfest:
     name: Hassfest
     runs-on: ubuntu-latest

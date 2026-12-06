@@ -296,6 +296,23 @@
           "name": "Extra closing time (seconds)"
         }
       }
+    },
+    "get_dashboard_yaml": {
+      "name": "Get dashboard YAML",
+      "description": "Return paste-ready dashboard cards for this sofa, built only from Home Assistant's standard cards and using your real entity IDs and seat names. Reads entity IDs only; sends no sofa commands. Seats appear once calibrated.",
+      "fields": {
+        "device_id": {
+          "name": "Sofa"
+        },
+        "presets": {
+          "name": "Preset positions",
+          "description": "Up to six whole percentages from 0 to 100, separated by commas. Default: 0, 55, 90, 100."
+        },
+        "show_seats": {
+          "name": "Include individual seats",
+          "description": "Add a section with one control per calibrated seat."
+        }
+      }
     }
   },
   "selector": {

@@ -9,3 +9,6 @@ __pycache__/
 .ruff_cache/
 *.egg-info/
 .venv/
+
+# Node (frontend tests)
+node_modules/

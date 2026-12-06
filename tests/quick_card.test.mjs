@@ -1,0 +1,321 @@
+// Tests for the Quick controls card in a simulated browser.
+// Run:  cd tests && npm install && npm test
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(
+  join(here, "..", "custom_components", "adjustable_sofa", "frontend", "adjustable-sofa-card.js"),
+  "utf8",
+);
+
+function load() {
+  const dom = new JSDOM("<!doctype html><body></body>", { runScripts: "outside-only" });
+  dom.window.eval(source);
+  return dom.window;
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// Objects created inside the simulated browser come from another JS realm, which makes
+// strict deep equality fail on prototypes. Compare plain JSON data instead.
+const same = (actual, expected) =>
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), expected);
+
+const THREE = {
+  motion_entity: "switch.sofa_connection",
+  all_seats_entity: "cover.sofa_all_seats",
+  section_count: 3,
+  seats: [
+    { section: "1", name: "Left", entity_id: "cover.sofa_left" },
+    { section: "2", name: "Middle", entity_id: "cover.sofa_middle" },
+    { section: "3", name: "Right", entity_id: "cover.sofa_right" },
+  ],
+};
+
+function cover(state, position) {
+  return { state, attributes: position === undefined ? {} : { current_position: position } };
+}
+
+function makeHass(info, states, options = {}) {
+  const hass = {
+    calls: [],
+    ws: [],
+    states,
+    async callWS(message) {
+      hass.ws.push(message);
+      if (options.wsError) throw new Error(options.wsError);
+      return info;
+    },
+    async callService(domain, service, data) {
+      hass.calls.push([domain, service, data]);
+      if (options.serviceError) throw new Error(options.serviceError);
+    },
+  };
+  return hass;
+}
+
+const DEFAULT_STATES = () => ({
+  "switch.sofa_connection": { state: "off", attributes: {} },
+  "cover.sofa_all_seats": cover("open", 55),
+  "cover.sofa_left": cover("open", 0),
+  "cover.sofa_middle": cover("open", 90),
+  "cover.sofa_right": cover("open", 100),
+});
+
+async function mount(window, config, hass) {
+  const card = window.document.createElement("adjustable-sofa-quick-card");
+  window.document.body.append(card);
+  card.setConfig({ device_id: "dev1", ...config });
+  card.hass = hass;
+  await flush();
+  return card;
+}
+
+const blocks = (card) => [...card.shadowRoot.querySelectorAll(".block")];
+const titles = (card) => blocks(card).map((b) => b.querySelector(".title").textContent);
+const buttonByText = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
+
+test("preset normalization", () => {
+  const { AdjustableSofaQuickPresets: presets } = load();
+  same(presets(undefined), [0, 55, 90, 100]);
+  same(presets([25, "75", 25, 101, -1, 12.5, "x", ""]), [25, 75]);
+  same(presets([]), [0, 55, 90, 100]);
+  same(presets([1, 2, 3, 4, 5, 6, 7, 8]), [1, 2, 3, 4, 5, 6]);
+});
+
+test("both cards and picker entries are registered", () => {
+  const window = load();
+  assert.ok(window.customElements.get("adjustable-sofa-card"));
+  assert.ok(window.customElements.get("adjustable-sofa-quick-card"));
+  assert.ok(window.customElements.get("adjustable-sofa-quick-card-editor"));
+  const types = window.customCards.map((card) => card.type);
+  same(types.sort(), ["adjustable-sofa-card", "adjustable-sofa-quick-card"]);
+});
+
+test("asks the integration for the sofa's entities", async () => {
+  const window = load();
+  const hass = makeHass(THREE, DEFAULT_STATES());
+  await mount(window, {}, hass);
+  same(hass.ws, [{ type: "adjustable_sofa/hold", device_id: "dev1", action: "info" }]);
+});
+
+test("three-seat sofa renders all seats plus every seat in order", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  same(titles(card), ["All seats", "Left", "Middle", "Right"]);
+  for (const block of blocks(card)) {
+    const labels = [...block.querySelectorAll(".presets button")].map((b) => b.textContent);
+    same(labels, ["0%", "55%", "90%", "100%"]);
+  }
+});
+
+test("custom title and presets", async () => {
+  const window = load();
+  const card = await mount(window, { name: "Whole sofa", presets: [25, 75] }, makeHass(THREE, DEFAULT_STATES()));
+  assert.equal(titles(card)[0], "Whole sofa");
+  const labels = [...blocks(card)[0].querySelectorAll(".presets button")].map((b) => b.textContent);
+  same(labels, ["25%", "75%"]);
+});
+
+test("preset buttons call cover.set_cover_position on the right entity", async () => {
+  const window = load();
+  const hass = makeHass(THREE, DEFAULT_STATES());
+  const card = await mount(window, {}, hass);
+  const [all, , middle] = blocks(card);
+  buttonByText(all, "0%").click();
+  buttonByText(middle, "55%").click();
+  await flush();
+  same(hass.calls, [
+    ["cover", "set_cover_position", { entity_id: "cover.sofa_all_seats", position: 0 }],
+    ["cover", "set_cover_position", { entity_id: "cover.sofa_middle", position: 55 }],
+  ]);
+});
+
+test("Open, Stop and Close call the cover services", async () => {
+  const window = load();
+  const hass = makeHass(THREE, DEFAULT_STATES());
+  const card = await mount(window, {}, hass);
+  const right = blocks(card)[3];
+  buttonByText(right, "Open").click();
+  buttonByText(right, "Stop").click();
+  buttonByText(right, "Close").click();
+  await flush();
+  same(hass.calls, [
+    ["cover", "open_cover", { entity_id: "cover.sofa_right" }],
+    ["cover", "stop_cover", { entity_id: "cover.sofa_right" }],
+    ["cover", "close_cover", { entity_id: "cover.sofa_right" }],
+  ]);
+});
+
+test("shows position, highlights the matching preset, and reports movement", async () => {
+  const window = load();
+  const states = DEFAULT_STATES();
+  const hass = makeHass(THREE, states);
+  const card = await mount(window, {}, hass);
+  let [all, left] = blocks(card);
+  assert.equal(all.querySelector(".state").textContent, "55%");
+  assert.ok(buttonByText(all, "55%").classList.contains("active"));
+  assert.ok(!buttonByText(all, "0%").classList.contains("active"));
+  assert.ok(buttonByText(left, "0%").classList.contains("active"));
+
+  states["cover.sofa_all_seats"] = cover("opening", 60);
+  card.hass = { ...hass, states };
+  [all] = blocks(card);
+  assert.equal(all.querySelector(".state").textContent, "Opening…");
+  assert.ok(!buttonByText(all, "55%").classList.contains("active"));
+
+  states["cover.sofa_all_seats"] = cover("open");
+  card.hass = { ...hass, states };
+  assert.equal(blocks(card)[0].querySelector(".state").textContent, "Position unknown");
+});
+
+test("unavailable covers disable their controls", async () => {
+  const window = load();
+  const states = DEFAULT_STATES();
+  states["cover.sofa_left"] = cover("unavailable");
+  const card = await mount(window, {}, makeHass(THREE, states));
+  const left = blocks(card)[1];
+  assert.equal(left.querySelector(".state").textContent, "Unavailable");
+  assert.ok([...left.querySelectorAll("button")].filter((b) => !b.classList.contains("head")).every((b) => b.disabled));
+  assert.ok(![...blocks(card)[0].querySelectorAll("button")].some((b) => b.disabled));
+});
+
+test("connection button reflects and toggles the switch", async () => {
+  const window = load();
+  const states = DEFAULT_STATES();
+  const hass = makeHass(THREE, states);
+  const card = await mount(window, {}, hass);
+  const connection = () => card.shadowRoot.querySelector(".toolbar button");
+  assert.equal(connection().textContent.trim(), "Disconnected");
+  connection().click();
+  await flush();
+
+  states["switch.sofa_connection"] = { state: "on", attributes: { connection_state: "connected" } };
+  card.hass = { ...hass, states };
+  assert.equal(connection().textContent.trim(), "Connected");
+  assert.ok(connection().classList.contains("active"));
+  connection().click();
+  await flush();
+
+  states["switch.sofa_connection"] = { state: "on", attributes: { connection_state: "connecting" } };
+  card.hass = { ...hass, states };
+  assert.equal(connection().textContent.trim(), "Connecting…");
+
+  same(hass.calls, [
+    ["switch", "turn_on", { entity_id: "switch.sofa_connection" }],
+    ["switch", "turn_off", { entity_id: "switch.sofa_connection" }],
+  ]);
+});
+
+test("individual seats start collapsed and toggle open", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const seats = card.shadowRoot.querySelector(".seats");
+  const toggle = buttonByText(card.shadowRoot, "Individual seats");
+  assert.equal(seats.hidden, true);
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  toggle.click();
+  assert.equal(seats.hidden, false);
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  toggle.click();
+  assert.equal(seats.hidden, true);
+});
+
+test("show_seats false removes the seats section", async () => {
+  const window = load();
+  const card = await mount(window, { show_seats: false }, makeHass(THREE, DEFAULT_STATES()));
+  same(titles(card), ["All seats"]);
+  assert.equal(buttonByText(card.shadowRoot, "Individual seats"), undefined);
+});
+
+test("one-seat sofa uses its seat as the main control with no seats section", async () => {
+  const window = load();
+  const info = {
+    motion_entity: "switch.sofa_connection",
+    all_seats_entity: null,
+    seats: [{ section: "1", name: "Seat", entity_id: "cover.sofa_single" }],
+  };
+  const states = { ...DEFAULT_STATES(), "cover.sofa_single": cover("open", 90) };
+  const card = await mount(window, {}, makeHass(info, states));
+  same(titles(card), ["Seat"]);
+  assert.equal(buttonByText(card.shadowRoot, "Individual seats"), undefined);
+});
+
+test("uncalibrated sofa explains what to do", async () => {
+  const window = load();
+  const info = { motion_entity: "switch.sofa_connection", all_seats_entity: null, seats: [] };
+  const card = await mount(window, {}, makeHass(info, DEFAULT_STATES()));
+  assert.equal(blocks(card).length, 0);
+  assert.match(card.shadowRoot.textContent, /No calibrated seats yet/);
+});
+
+test("tapping a title opens more-info for that cover", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const seen = [];
+  card.addEventListener("hass-more-info", (event) => seen.push(event.detail.entityId));
+  blocks(card)[2].querySelector(".head").click();
+  same(seen, ["cover.sofa_middle"]);
+});
+
+test("a failed action is shown to the user", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES(), { serviceError: "Sofa is busy" }));
+  buttonByText(blocks(card)[0], "Open").click();
+  await flush();
+  const status = card.shadowRoot.getElementById("status");
+  assert.equal(status.textContent, "Sofa is busy");
+  assert.ok(status.classList.contains("error"));
+});
+
+test("a failed lookup shows the error and does not hammer the server", async () => {
+  const window = load();
+  const hass = makeHass(THREE, DEFAULT_STATES(), { wsError: "You cannot control this sofa." });
+  const card = await mount(window, {}, hass);
+  assert.equal(card.shadowRoot.getElementById("status").textContent, "You cannot control this sofa.");
+  for (let i = 0; i < 5; i += 1) card.hass = { ...hass };
+  await flush();
+  assert.equal(hass.ws.length, 1);
+});
+
+test("changing the device reloads the sofa", async () => {
+  const window = load();
+  const hass = makeHass(THREE, DEFAULT_STATES());
+  const card = await mount(window, {}, hass);
+  card.setConfig({ device_id: "dev2" });
+  await flush();
+  same(hass.ws.map((m) => m.device_id), ["dev1", "dev2"]);
+  assert.equal(blocks(card).length, 4);
+});
+
+test("no device selected shows guidance and makes no requests", async () => {
+  const window = load();
+  const hass = makeHass(THREE, DEFAULT_STATES());
+  const card = await mount(window, { device_id: "" }, hass);
+  assert.equal(card.shadowRoot.getElementById("status").textContent, "Choose a sofa in the card editor.");
+  assert.equal(hass.ws.length, 0);
+});
+
+test("editor keeps typed presets and emits parsed config", async () => {
+  const window = load();
+  const editor = window.document.createElement("adjustable-sofa-quick-card-editor");
+  window.document.body.append(editor);
+  const changes = [];
+  editor.addEventListener("config-changed", (event) => changes.push(event.detail.config));
+  editor.setConfig({ device_id: "dev1", presets: [0, 55, 90, 100] });
+  editor.hass = {};
+  const form = editor.querySelector("ha-form");
+  assert.equal(form.data.presets, "0, 55, 90, 100");
+  form.dispatchEvent(new window.CustomEvent("value-changed", { detail: { value: { device_id: "dev1", name: "", show_seats: true, presets: "10, 20, " } } }));
+  same(changes.at(-1).presets, [10, 20]);
+  assert.equal("name" in changes.at(-1), false);
+  editor.setConfig(changes.at(-1));
+  assert.equal(editor.querySelector("ha-form").data.presets, "10, 20, ");
+  editor.setConfig({ device_id: "dev1", presets: [5] });
+  assert.equal(editor.querySelector("ha-form").data.presets, "5");
+});

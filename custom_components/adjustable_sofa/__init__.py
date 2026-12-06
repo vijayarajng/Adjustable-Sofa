@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from math import isfinite
+from typing import Any
 
 import voluptuous as vol
 from homeassistant.auth.permissions.const import POLICY_CONTROL
@@ -15,12 +16,13 @@ from homeassistant.const import (
     EVENT_HOMEASSISTANT_STOP,
     Platform,
 )
-from homeassistant.core import Event, HomeAssistant, ServiceCall
-from homeassistant.exceptions import ConfigEntryError
+from homeassistant.core import Event, HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.exceptions import ConfigEntryError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
+from homeassistant.util.yaml import dump as yaml_dump
 
 from .calibration import CalibrationManager
 from .const import (
@@ -31,6 +33,7 @@ from .const import (
     TAP_SECONDS,
 )
 from .controller import SofaController
+from .dashboard import DEFAULT_PRESETS, build_dashboard, normalize_presets
 from .errors import SofaError, async_translated
 from .holds import HoldManager
 from .layout import Seat, seat_layout
@@ -59,6 +62,7 @@ SERVICES = (
     "confirm_positions",
     "invalidate_positions",
     "set_position",
+    "get_dashboard_yaml",
 )
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -92,6 +96,43 @@ def _runtime(hass: HomeAssistant, device_id: str) -> SofaRuntime:
 
 def _controller(hass: HomeAssistant, device_id: str) -> SofaController:
     return _runtime(hass, device_id).controller
+
+
+def device_entities(hass: HomeAssistant, runtime: SofaRuntime) -> dict[str, Any]:
+    """Registered entity IDs the dashboards need.
+
+    Covers only exist once a seat is calibrated, so absent covers are omitted.
+    """
+    registry = er.async_get(hass)
+    address = runtime.controller.address
+
+    def lookup(domain: str, key: str) -> str | None:
+        return registry.async_get_entity_id(domain, DOMAIN, f"{DOMAIN}_{address}_{key}")
+
+    seats = []
+    for seat in runtime.seats:
+        entity_id = lookup("cover", f"section_{seat.section}_cover")
+        if entity_id is not None:
+            seats.append({"section": seat.section, "name": seat.name, "entity_id": entity_id})
+    return {
+        "motion_entity": lookup("switch", "enable_motion"),
+        "all_seats_entity": lookup("cover", "all_seats_cover"),
+        "seats": seats,
+    }
+
+
+def _presets(value: object) -> list[int]:
+    """Accept '0, 55, 90, 100' from the action form or a YAML list."""
+    if isinstance(value, str):
+        items: list[object] = list(value.split(","))
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        raise vol.Invalid("Presets must be whole percentages from 0 to 100.")
+    try:
+        return list(normalize_presets(item for item in items if str(item).strip() != ""))
+    except ValueError as err:
+        raise vol.Invalid(str(err)) from err
 
 
 def _duration(value: object) -> float:
@@ -231,6 +272,47 @@ def _register_services(hass: HomeAssistant) -> None:
                 vol.Optional("duration", default=TAP_SECONDS): _duration,
             }
         ),
+    )
+
+    async def handle_dashboard(call: ServiceCall) -> dict[str, Any]:
+        async def build() -> dict[str, Any]:
+            runtime = _runtime(hass, call.data[CONF_DEVICE_ID])
+            entities = device_entities(hass, runtime)
+            if call.context.user_id is not None:
+                user = await hass.auth.async_get_user(call.context.user_id)
+                motion = entities["motion_entity"]
+                if (
+                    user is None
+                    or motion is None
+                    or not user.permissions.check_entity(motion, POLICY_CONTROL)
+                ):
+                    raise SofaError("unauthorized")
+            try:
+                card = build_dashboard(
+                    connection_entity=entities["motion_entity"],
+                    all_seats_entity=entities["all_seats_entity"],
+                    seats=[(seat["name"], seat["entity_id"]) for seat in entities["seats"]],
+                    presets=call.data["presets"],
+                    show_seats=call.data["show_seats"],
+                )
+            except ValueError as err:
+                raise ServiceValidationError(str(err)) from err
+            return {"yaml": yaml_dump(card)}
+
+        return await async_translated(build())
+
+    hass.services.async_register(
+        DOMAIN,
+        "get_dashboard_yaml",
+        handle_dashboard,
+        schema=vol.Schema(
+            {
+                **target,
+                vol.Optional("presets", default=list(DEFAULT_PRESETS)): _presets,
+                vol.Optional("show_seats", default=True): cv.boolean,
+            }
+        ),
+        supports_response=SupportsResponse.ONLY,
     )
 
 

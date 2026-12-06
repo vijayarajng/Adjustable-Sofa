@@ -83,6 +83,56 @@ Diagnostics include the served URL and frontend/module/resource registration fla
 
 The resource and refresh steps follow [HA's resource guide](https://contributors.home-assistant.io/frontend/custom-ui/resources/).
 
+## Quick controls card
+
+A ready-made control panel that needs no other custom cards, so Bubble Card or any
+other add-on is not required. It shows:
+
+- **All seats**: current position, preset buttons (0%, 55%, 90%, 100% by default)
+  and Open / Stop / Close.
+- **Connection**: connect or disconnect with one tap.
+- **Individual seats** (collapsed): the same controls for each calibrated seat, in
+  your mapped physical order. The number of seats follows your sofa (1–4).
+
+Add it with Edit dashboard > Add card > **Adjustable Sofa Quick Controls**, then
+choose your sofa. Entities are found automatically. Or use YAML (the visual editor is
+the easiest way to pick `device_id`):
+
+```yaml
+type: custom:adjustable-sofa-quick-card
+device_id: replace_with_your_sofa_device_id
+name: All seats            # optional title for the all seats control
+presets: [0, 55, 90, 100]  # optional: up to six whole percentages
+show_seats: true           # optional: false hides Individual seats
+```
+
+Tap a title to open that cover's more-info dialog. Controls use the same native
+cover entities and estimated Jog timed moves described below, so seats must be
+calibrated first; until then the card says so. Stop always stops the whole sofa,
+even when pressed in an individual seat. It loads from the same resource as the
+Adjustable Sofa card, so the resource steps above apply if it is missing from the picker.
+
+## Standard cards only: generate dashboard YAML
+
+If you prefer Home Assistant's built-in cards, the **Get dashboard YAML** action
+returns paste-ready YAML for your sofa, using your real entity IDs and seat names.
+In Developer tools > Actions, run:
+
+```yaml
+action: adjustable_sofa.get_dashboard_yaml
+data:
+  device_id: replace_with_your_sofa_device_id
+  presets: "0, 55, 90, 100"   # optional
+  show_seats: true            # optional
+```
+
+Copy the `yaml` value from the response into Add card > Manual. It builds one stack of
+standard Tile cards (position slider and Open/Close/Stop) with a row of preset Button
+cards, a Connection toggle, and one section per calibrated seat. It sends no sofa
+commands. Home Assistant has no built-in pop-up, so individual seats are listed in the
+card rather than opening separately. The YAML is a snapshot: run the action again if
+you rename entities, change the seat mapping, or calibrate more seats.
+
 ## Compact card and theme
 
 Operation mode, Calibration & position setup, and Seat mapping start collapsed.
