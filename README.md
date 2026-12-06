@@ -3,7 +3,7 @@
 Independent Home Assistant integration for standard GS SF sofas. Uses HA Bluetooth
 routing and existing ESPHome proxies.
 
-Version 0.11.0 adds separate per-seat opening and closing endpoint buffers.
+Version 0.11.0 added separate per-seat opening and closing endpoint buffers.
 Configure 0–10 extra seconds for each direction; both default to zero. Only
 full 100%/0% runs add the configured buffer, including All seats. Saving extra
 time preserves calibration and position and sends no sofa commands. Intermediate
@@ -63,7 +63,7 @@ If Adjustable Sofa is missing from the picker:
 
 1. Open Settings > Dashboards > top-right menu > Resources.
 2. Add this URL with type **JavaScript module**:
-   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.11.0`
+   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.0`
    Update an existing Adjustable Sofa resource instead of adding duplicate copies.
 3. Fully reload the page, then reopen Add card. If necessary, choose Manual and
    enter the following, then use Show visual editor to choose your sofa:

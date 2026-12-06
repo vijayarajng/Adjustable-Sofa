@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 Add an Adjustable Sofa Quick Controls card with preset positions (each cover's native
 favorite positions), Open/Stop/Close, a Connection button and an Individual seats

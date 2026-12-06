@@ -1,4 +1,4 @@
-/* Adjustable Sofa 0.11.0. No libraries or extracted companion-app code. */
+/* Adjustable Sofa 0.12.0. No libraries or extracted companion-app code. */
 (() => {
   class HoldGesture {
     constructor(request, options = {}) {
