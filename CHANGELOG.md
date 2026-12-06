@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-Add an Adjustable Sofa Quick Controls card with preset positions (default
-0/55/90/100%), Open/Stop/Close, a Connection button and an Individual seats
+Add an Adjustable Sofa Quick Controls card with preset positions (each cover's native
+favorite positions), Open/Stop/Close, a Connection button and an Individual seats
 pop-up that opens with a button and closes with its close button, Escape or a
 tap outside it. It uses the sofa's own cover entities, follows the configured seat
 count and mapping, and needs no other custom cards. The dashboard info request now
@@ -12,6 +12,15 @@ also returns the all seats and per-seat cover entity IDs.
 Add a `get_dashboard_yaml` action that returns paste-ready YAML built only from
 Home Assistant's standard cards, using the sofa's real entity IDs and seat names.
 It reads entity IDs only and sends no sofa commands.
+
+Add a `set_favorite_positions` action that writes Home Assistant's native favorite
+positions (1 to 6 whole percentages) to the All seats and per-seat covers, so the
+Quick controls card, the more-info dialog and Tile favorite features share one set of
+values. Administrators only when run from a user session; other favorite options are
+kept. Expose `favorite_positions` as a cover attribute and refresh it when the favorites
+change. Without a stored list the card and generated YAML use Home Assistant's defaults
+(0/25/75/100%). The card's visual editor no longer has a presets field; a YAML
+`presets` list still overrides the favorites, as does `presets` in `get_dashboard_yaml`.
 
 Declare `http` as an `after_dependencies` entry, as `hassfest` requires. Add HACS
 metadata, the HACS-first install instructions and a validation workflow.

@@ -299,18 +299,31 @@
     },
     "get_dashboard_yaml": {
       "name": "Get dashboard YAML",
-      "description": "Return paste-ready dashboard cards for this sofa, built only from Home Assistant's standard cards and using your real entity IDs and seat names. Reads entity IDs only; sends no sofa commands. Seats appear once calibrated.",
+      "description": "Return paste-ready dashboard cards for this sofa, built only from Home Assistant's standard cards and using your real entity IDs and seat names. Reads entity IDs only; sends no sofa commands. Preset buttons use each cover's favorite positions. Seats appear once calibrated.",
       "fields": {
         "device_id": {
           "name": "Sofa"
         },
         "presets": {
-          "name": "Preset positions",
-          "description": "Up to six whole percentages from 0 to 100, separated by commas. Default: 0, 55, 90, 100."
+          "name": "Preset positions (optional)",
+          "description": "Leave empty to use each cover's own favorite positions. Enter up to six whole percentages to override them, separated by commas."
         },
         "show_seats": {
           "name": "Include individual seats",
           "description": "Add a section with one control per calibrated seat."
+        }
+      }
+    },
+    "set_favorite_positions": {
+      "name": "Set favorite positions",
+      "description": "Save favorite positions to this sofa's covers. These are Home Assistant's native cover favorites: the more-info dialog and favorite card features use them, and so does the Quick controls card. Only administrators can use this. Sends no sofa commands.",
+      "fields": {
+        "device_id": {
+          "name": "Sofa"
+        },
+        "positions": {
+          "name": "Favorite positions",
+          "description": "Up to six whole percentages from 0 to 100, separated by commas, for example 0, 55, 90, 100."
         }
       }
     }
@@ -431,6 +444,9 @@
     },
     "endpoint_buffer": {
       "message": "Enter opening and closing endpoint buffers from 0 to 10 seconds."
+    },
+    "favorites_admin": {
+      "message": "Only administrators can change favorite positions."
     }
   },
   "options": {

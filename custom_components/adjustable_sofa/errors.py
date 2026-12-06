@@ -41,6 +41,7 @@ MESSAGES = {
     "closed": "This Adjustable Sofa entry has been unloaded.",
     "device": "Choose a loaded Adjustable Sofa device.",
     "address_in_use": "This sofa is already enabled in Adjustable Bed. Disable that sofa entry first.",
+    "favorites_admin": "Only administrators can change favorite positions.",
 }
 
 

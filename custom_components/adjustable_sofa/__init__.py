@@ -33,8 +33,14 @@ from .const import (
     TAP_SECONDS,
 )
 from .controller import SofaController
-from .dashboard import DEFAULT_PRESETS, build_dashboard, normalize_presets
+from .dashboard import build_dashboard
 from .errors import SofaError, async_translated
+from .favorites import (
+    DEFAULT_FAVORITE_POSITIONS,
+    cover_options_with_favorites,
+    favorites_from_options,
+    normalize_favorites,
+)
 from .holds import HoldManager
 from .layout import Seat, seat_layout
 from .selection import selection_schema
@@ -63,6 +69,7 @@ SERVICES = (
     "invalidate_positions",
     "set_position",
     "get_dashboard_yaml",
+    "set_favorite_positions",
 )
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -121,16 +128,22 @@ def device_entities(hass: HomeAssistant, runtime: SofaRuntime) -> dict[str, Any]
     }
 
 
-def _presets(value: object) -> list[int]:
-    """Accept '0, 55, 90, 100' from the action form or a YAML list."""
+def cover_favorites(hass: HomeAssistant, entity_id: str) -> tuple[int, ...] | None:
+    """A cover's native favorite positions from the entity registry, if stored."""
+    entry = er.async_get(hass).async_get(entity_id)
+    return favorites_from_options(entry.options.get("cover")) if entry is not None else None
+
+
+def _positions_list(value: object) -> list[int]:
+    """Accept '0, 25, 75, 100' from the action form or a YAML list."""
     if isinstance(value, str):
         items: list[object] = list(value.split(","))
     elif isinstance(value, (list, tuple)):
         items = list(value)
     else:
-        raise vol.Invalid("Presets must be whole percentages from 0 to 100.")
+        raise vol.Invalid("Positions must be whole percentages from 0 to 100.")
     try:
-        return list(normalize_presets(item for item in items if str(item).strip() != ""))
+        return list(normalize_favorites(item for item in items if str(item).strip() != ""))
     except ValueError as err:
         raise vol.Invalid(str(err)) from err
 
@@ -287,12 +300,19 @@ def _register_services(hass: HomeAssistant) -> None:
                     or not user.permissions.check_entity(motion, POLICY_CONTROL)
                 ):
                     raise SofaError("unauthorized")
+            override = call.data.get("presets")
+
+            def presets_for(entity_id: str) -> tuple[int, ...] | list[int]:
+                if override:
+                    return override
+                return cover_favorites(hass, entity_id) or DEFAULT_FAVORITE_POSITIONS
+
             try:
                 card = build_dashboard(
                     connection_entity=entities["motion_entity"],
                     all_seats_entity=entities["all_seats_entity"],
                     seats=[(seat["name"], seat["entity_id"]) for seat in entities["seats"]],
-                    presets=call.data["presets"],
+                    presets_for=presets_for,
                     show_seats=call.data["show_seats"],
                 )
             except ValueError as err:
@@ -308,11 +328,55 @@ def _register_services(hass: HomeAssistant) -> None:
         schema=vol.Schema(
             {
                 **target,
-                vol.Optional("presets", default=list(DEFAULT_PRESETS)): _presets,
+                # Without this, each cover's own native favorites are used.
+                vol.Optional("presets"): _positions_list,
                 vol.Optional("show_seats", default=True): cv.boolean,
             }
         ),
         supports_response=SupportsResponse.ONLY,
+    )
+
+    async def handle_favorites(call: ServiceCall) -> dict[str, Any]:
+        async def write() -> dict[str, Any]:
+            runtime = _runtime(hass, call.data[CONF_DEVICE_ID])
+            if call.context.user_id is not None:
+                # Home Assistant itself requires an administrator to change registry options.
+                user = await hass.auth.async_get_user(call.context.user_id)
+                if user is None or not user.is_admin:
+                    raise SofaError("favorites_admin")
+            entities = device_entities(hass, runtime)
+            covers = [
+                entity_id
+                for entity_id in (
+                    entities["all_seats_entity"],
+                    *(seat["entity_id"] for seat in entities["seats"]),
+                )
+                if entity_id is not None
+            ]
+            if not covers:
+                raise ServiceValidationError("No covers exist yet. Calibrate a seat first.")
+            registry = er.async_get(hass)
+            positions = call.data["positions"]
+            for entity_id in covers:
+                # Replaces only the favorite key; the registry overwrites the whole cover dict.
+                entry = registry.async_get(entity_id)
+                registry.async_update_entity_options(
+                    entity_id,
+                    "cover",
+                    cover_options_with_favorites(
+                        entry.options.get("cover") if entry is not None else None, positions
+                    ),
+                )
+            return {"updated": covers, "positions": positions}
+
+        return await async_translated(write())
+
+    hass.services.async_register(
+        DOMAIN,
+        "set_favorite_positions",
+        handle_favorites,
+        schema=vol.Schema({**target, vol.Required("positions"): _positions_list}),
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
 

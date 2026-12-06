@@ -26,6 +26,7 @@ def _build(**overrides):
         connection_entity="switch.sofa_connection",
         all_seats_entity="cover.sofa_all_seats",
         seats=THREE,
+        presets_for=lambda entity_id: (0, 55, 90, 100),
     )
     args.update(overrides)
     return dashboard.build_dashboard(**args)
@@ -45,26 +46,6 @@ def _preset_targets(stack):
         )
         for b in grid["cards"]
     ]
-
-
-class NormalizePresets(unittest.TestCase):
-    def test_default_values_accepted(self):
-        self.assertEqual(dashboard.normalize_presets([0, 55, 90, 100]), (0, 55, 90, 100))
-
-    def test_strings_and_floats_that_are_whole_numbers(self):
-        self.assertEqual(dashboard.normalize_presets(["10", " 20 ", 30.0]), (10, 20, 30))
-
-    def test_duplicates_removed_keeping_first(self):
-        self.assertEqual(dashboard.normalize_presets([50, 25, 50]), (50, 25))
-
-    def test_rejects_out_of_range_fractions_and_junk(self):
-        for bad in ([101], [-1], [12.5], ["abc"], [True], [None], []):
-            with self.subTest(bad=bad), self.assertRaises(ValueError):
-                dashboard.normalize_presets(bad)
-
-    def test_rejects_more_than_six(self):
-        with self.assertRaises(ValueError):
-            dashboard.normalize_presets([0, 10, 20, 30, 40, 50, 60])
 
 
 class BuildDashboard(unittest.TestCase):
@@ -104,9 +85,34 @@ class BuildDashboard(unittest.TestCase):
         self.assertFalse(button["show_icon"])
 
     def test_custom_presets_set_grid_columns(self):
-        grid = _build(presets=(25, 75))["cards"][0]["cards"][1]
+        grid = _build(presets_for=lambda entity_id: (25, 75))["cards"][0]["cards"][1]
         self.assertEqual(grid["columns"], 2)
         self.assertEqual([b["name"] for b in grid["cards"]], ["25%", "75%"])
+
+    def test_each_cover_uses_its_own_favorites(self):
+        favorites = {
+            "cover.sofa_all_seats": (0, 100),
+            "cover.sofa_left": (10, 20, 30),
+            "cover.sofa_middle": (50,),
+            "cover.sofa_right": (0, 55, 90, 100),
+        }
+        card = _build(presets_for=favorites.__getitem__)
+        stacks = [card["cards"][0], *card["cards"][3:]]
+        for stack, entity in zip(stacks, favorites, strict=True):
+            self.assertEqual(
+                [position for _, position, _ in _preset_targets(stack)], list(favorites[entity])
+            )
+            self.assertEqual(stack["cards"][1]["columns"], len(favorites[entity]))
+
+    def test_presets_are_looked_up_only_for_covers_that_are_shown(self):
+        asked = []
+
+        def presets_for(entity_id):
+            asked.append(entity_id)
+            return (0, 100)
+
+        _build(presets_for=presets_for, show_seats=False)
+        self.assertEqual(asked, ["cover.sofa_all_seats"])
 
     def test_seat_order_and_names_follow_input(self):
         card = _build(seats=[("Right", "cover.r"), ("Left", "cover.l")])

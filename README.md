@@ -88,8 +88,8 @@ The resource and refresh steps follow [HA's resource guide](https://contributors
 A ready-made control panel that needs no other custom cards, so Bubble Card or any
 other add-on is not required. It shows:
 
-- **All seats**: current position, preset buttons (0%, 55%, 90%, 100% by default)
-  and Open / Stop / Close.
+- **All seats**: current position, preset buttons (each cover's native favorite
+  positions, see [Favorite positions](#favorite-positions)) and Open / Stop / Close.
 - **Connection**: connect or disconnect with one tap.
 - **Individual seats** (a button that opens a pop-up): the same controls for each
   calibrated seat, in your mapped physical order. The number of seats follows your
@@ -103,8 +103,8 @@ the easiest way to pick `device_id`):
 type: custom:adjustable-sofa-quick-card
 device_id: replace_with_your_sofa_device_id
 name: All seats            # optional title for the all seats control
-presets: [0, 55, 90, 100]  # optional: up to six whole percentages
 show_seats: true           # optional: false hides Individual seats
+# presets: [0, 55, 90, 100]  # optional, YAML only: overrides the covers' favorites
 ```
 
 Tap a title to open that cover's more-info dialog. Controls use the same native
@@ -123,7 +123,7 @@ In Developer tools > Actions, run:
 action: adjustable_sofa.get_dashboard_yaml
 data:
   device_id: replace_with_your_sofa_device_id
-  presets: "0, 55, 90, 100"   # optional
+  presets: "0, 55, 90, 100"   # optional: overrides the covers' favorites
   show_seats: true            # optional
 ```
 
@@ -133,7 +133,41 @@ cards, a Connection toggle, and one section per calibrated seat. It sends no sof
 commands. Home Assistant's standard cards cannot open a pop-up on their own, so
 individual seats are listed inline in this YAML. The Quick controls card above does
 open them in a pop-up. The YAML is a snapshot: run the action again if
-you rename entities, change the seat mapping, or calibrate more seats.
+you rename entities, change the seat mapping, or calibrate more seats or change
+favorites. Without `presets`, each cover's own favorite positions are used.
+
+## Favorite positions
+
+Home Assistant gives every cover **favorite positions** (the preset buttons in its
+more-info dialog, and the cover Position favorite feature on Tile cards). They live in
+Home Assistant's entity settings and default to 0, 25, 75 and 100%. The Quick controls
+card shows the same values for each cover, so the card, the more-info dialog and
+native favorite features always agree.
+
+Home Assistant has no built-in action to change them, so this integration adds one.
+In Developer tools > Actions, run:
+
+```yaml
+action: adjustable_sofa.set_favorite_positions
+data:
+  device_id: replace_with_your_sofa_device_id
+  positions: "0, 55, 90, 100"   # 1 to 6 different whole percentages
+```
+
+It writes the same list to the All seats cover and every seat cover that exists, and
+returns the covers it updated. Notes:
+
+- Only administrators can run it, matching Home Assistant's own rule for changing
+  entity settings. Automations and scripts run without a user and are allowed.
+- It replaces only the position favorites. Tilt favorites and other entity options are
+  kept.
+- Covers appear only after calibration, so run it again after calibrating more seats.
+- You can still tune one cover on its own in Settings > Entities > the cover > Settings.
+  The card follows that change straight away.
+- Until you run the action, covers use Home Assistant's defaults (0/25/75/100%).
+  The favorites are also exposed as a `favorite_positions` attribute on each cover.
+- This relies on Home Assistant's entity registry options rather than a documented
+  integration API, so a future Home Assistant release could change it.
 
 ## Compact card and theme
 
@@ -641,6 +675,10 @@ All take HA's internal device_id, not a Bluetooth address.
   start/interruption. It does not claim a bounded physical movement.
 - adjustable_sofa.move: section, direction, duration (0.1–10 seconds), jog only.
 - adjustable_sofa.stop: jog neutral release; not an unconditional one-touch stop.
+- adjustable_sofa.set_favorite_positions: positions (1–6 whole percentages); writes
+  Home Assistant's native favorites on the sofa's covers; no sofa commands.
+- adjustable_sofa.get_dashboard_yaml: returns standard-card dashboard YAML; no sofa
+  commands.
 
 The section field accepts a string "1" through the advertised count (up to four),
 "all", or a nonempty list such as ["1", "3"]. Existing single/all calls remain

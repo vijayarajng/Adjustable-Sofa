@@ -37,8 +37,13 @@ const THREE = {
   ],
 };
 
-function cover(state, position) {
-  return { state, attributes: position === undefined ? {} : { current_position: position } };
+const FAVORITES = [0, 55, 90, 100];
+
+function cover(state, position, favorites = FAVORITES) {
+  const attributes = {};
+  if (position !== undefined) attributes.current_position = position;
+  if (favorites !== undefined) attributes.favorite_positions = favorites;
+  return { state, attributes };
 }
 
 function makeHass(info, states, options = {}) {
@@ -82,9 +87,10 @@ const buttonByText = (root, text) => [...root.querySelectorAll("button")].find((
 
 test("preset normalization", () => {
   const { AdjustableSofaQuickPresets: presets } = load();
-  same(presets(undefined), [0, 55, 90, 100]);
+  same(presets(undefined), [0, 25, 75, 100]);
+  same(presets(null), [0, 25, 75, 100]);
   same(presets([25, "75", 25, 101, -1, 12.5, "x", ""]), [25, 75]);
-  same(presets([]), [0, 55, 90, 100]);
+  same(presets([]), [0, 25, 75, 100]);
   same(presets([1, 2, 3, 4, 5, 6, 7, 8]), [1, 2, 3, 4, 5, 6]);
 });
 
@@ -386,21 +392,92 @@ test("no device selected shows guidance and makes no requests", async () => {
   assert.equal(hass.ws.length, 0);
 });
 
-test("editor keeps typed presets and emits parsed config", async () => {
+test("editor offers no presets field and keeps a YAML presets override", async () => {
   const window = load();
   const editor = window.document.createElement("adjustable-sofa-quick-card-editor");
   window.document.body.append(editor);
   const changes = [];
   editor.addEventListener("config-changed", (event) => changes.push(event.detail.config));
-  editor.setConfig({ device_id: "dev1", presets: [0, 55, 90, 100] });
+  editor.setConfig({ device_id: "dev1", presets: [10, 20] });
   editor.hass = {};
   const form = editor.querySelector("ha-form");
-  assert.equal(form.data.presets, "0, 55, 90, 100");
-  form.dispatchEvent(new window.CustomEvent("value-changed", { detail: { value: { device_id: "dev1", name: "", show_seats: true, presets: "10, 20, " } } }));
-  same(changes.at(-1).presets, [10, 20]);
-  assert.equal("name" in changes.at(-1), false);
-  editor.setConfig(changes.at(-1));
-  assert.equal(editor.querySelector("ha-form").data.presets, "10, 20, ");
-  editor.setConfig({ device_id: "dev1", presets: [5] });
-  assert.equal(editor.querySelector("ha-form").data.presets, "5");
+  same(form.schema.map((field) => field.name), ["device_id", "name", "show_seats"]);
+  form.dispatchEvent(new window.CustomEvent("value-changed", { detail: { value: { device_id: "dev2", name: "", show_seats: false } } }));
+  same(changes.at(-1), { device_id: "dev2", show_seats: false, presets: [10, 20] });
+  form.dispatchEvent(new window.CustomEvent("value-changed", { detail: { value: { device_id: "dev2", name: "Whole sofa", show_seats: true } } }));
+  assert.equal(changes.at(-1).name, "Whole sofa");
+});
+
+test("stub config has no presets, so favorites apply by default", () => {
+  const window = load();
+  const stub = window.customElements.get("adjustable-sofa-quick-card").getStubConfig();
+  assert.equal("presets" in stub, false);
+});
+
+const presetLabels = (block) => [...block.querySelectorAll(".presets button")].map((b) => b.textContent);
+
+test("each cover's presets are its own native favorites", async () => {
+  const window = load();
+  const states = {
+    ...DEFAULT_STATES(),
+    "cover.sofa_all_seats": cover("open", 55, [0, 100]),
+    "cover.sofa_left": cover("open", 0, [10, 20, 30]),
+    "cover.sofa_middle": cover("open", 90, [50]),
+  };
+  const card = await mount(window, {}, makeHass(THREE, states));
+  const [all, left, middle, right] = blocks(card);
+  same(presetLabels(all), ["0%", "100%"]);
+  same(presetLabels(left), ["10%", "20%", "30%"]);
+  same(presetLabels(middle), ["50%"]);
+  same(presetLabels(right), ["0%", "55%", "90%", "100%"]);
+});
+
+test("covers without usable favorites fall back to Home Assistant's defaults", async () => {
+  const window = load();
+  const states = {
+    ...DEFAULT_STATES(),
+    "cover.sofa_all_seats": { state: "open", attributes: { current_position: 55 } },
+    "cover.sofa_left": cover("open", 0, null),
+    "cover.sofa_middle": cover("open", 90, []),
+    "cover.sofa_right": cover("open", 100, ["x", 500]),
+  };
+  const card = await mount(window, {}, makeHass(THREE, states));
+  for (const block of blocks(card)) same(presetLabels(block), ["0%", "25%", "75%", "100%"]);
+});
+
+test("a presets list in the card config overrides the covers' favorites", async () => {
+  const window = load();
+  const card = await mount(window, { presets: [5, 95] }, makeHass(THREE, DEFAULT_STATES()));
+  for (const block of blocks(card)) same(presetLabels(block), ["5%", "95%"]);
+});
+
+test("changing favorites in Home Assistant updates the buttons live", async () => {
+  const window = load();
+  const states = DEFAULT_STATES();
+  const hass = makeHass(THREE, states);
+  const card = await mount(window, {}, hass);
+  same(presetLabels(blocks(card)[1]), ["0%", "55%", "90%", "100%"]);
+
+  states["cover.sofa_left"] = cover("open", 20, [20, 40]);
+  card.hass = { ...hass, states };
+  const left = blocks(card)[1];
+  same(presetLabels(left), ["20%", "40%"]);
+  assert.ok(buttonByText(left, "20%").classList.contains("active"));
+  buttonByText(left, "40%").click();
+  await flush();
+  same(hass.calls, [["cover", "set_cover_position", { entity_id: "cover.sofa_left", position: 40 }]]);
+});
+
+test("the seats pop-up stays open when favorites change underneath it", async () => {
+  const window = load();
+  const states = DEFAULT_STATES();
+  const hass = makeHass(THREE, states);
+  const card = await mount(window, {}, hass);
+  buttonByText(card.shadowRoot, "Individual seats").click();
+  states["cover.sofa_right"] = cover("open", 100, [100]);
+  card.hass = { ...hass, states };
+  const scrims = card.shadowRoot.querySelectorAll(".scrim");
+  assert.equal(scrims.length, 1);
+  assert.equal(scrims[0].hidden, false);
+  same(presetLabels(scrims[0].querySelectorAll(".block")[2]), ["100%"]);
 });

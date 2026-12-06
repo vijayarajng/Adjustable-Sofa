@@ -3,12 +3,15 @@
 from typing import Any
 
 from homeassistant.components.cover import ATTR_POSITION, CoverEntity, CoverEntityFeature
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.entity import Entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import SofaConfigEntry
 from .entity import SofaEntity
 from .errors import async_translated
+from .favorites import favorites_from_options
 
 # Admission belongs to the controller; HA must not queue Stop behind a target.
 PARALLEL_UPDATES = 0
@@ -41,7 +44,28 @@ async def async_setup_entry(
     add_calibrated_seats()
 
 
-class SeatCover(SofaEntity, CoverEntity):
+class _FavoritesMixin(Entity):
+    """Expose native favorite positions, and refresh when the registry changes them."""
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, self._registry_updated)
+        )
+
+    @callback
+    def _registry_updated(self, event: Event) -> None:
+        # Covers the service and the more-info dialog, which both write the registry.
+        if event.data.get("entity_id") == self.entity_id:
+            self.async_write_ha_state()
+
+    def _favorite_attributes(self) -> dict[str, object]:
+        entry = er.async_get(self.hass).async_get(self.entity_id)
+        favorites = favorites_from_options(entry.options.get("cover")) if entry is not None else None
+        return {"favorite_positions": list(favorites) if favorites else None}
+
+
+class SeatCover(_FavoritesMixin, SofaEntity, CoverEntity):
     _attr_icon = "mdi:sofa"
     _attr_translation_key = "seat"
     _attr_assumed_state = True
@@ -94,6 +118,7 @@ class SeatCover(SofaEntity, CoverEntity):
             "stop_scope": "sofa",
             "connection_state": self.controller.connection_state,
             **self.controller.positions.seat(self._section).attributes(),
+            **self._favorite_attributes(),
         }
 
     async def async_open_cover(self, **kwargs: Any) -> None:
@@ -111,7 +136,7 @@ class SeatCover(SofaEntity, CoverEntity):
         await async_translated(self.controller.stop())
 
 
-class AllSeatsCover(SofaEntity, CoverEntity):
+class AllSeatsCover(_FavoritesMixin, SofaEntity, CoverEntity):
     """One shared target for the sofa, not an HA group of independent requests."""
 
     _attr_icon = "mdi:sofa"
@@ -168,6 +193,7 @@ class AllSeatsCover(SofaEntity, CoverEntity):
             "target_position": self.controller.group_target_position,
             "stop_scope": "sofa",
             "connection_state": self.controller.connection_state,
+            **self._favorite_attributes(),
         }
 
     async def async_open_cover(self, **kwargs: Any) -> None:

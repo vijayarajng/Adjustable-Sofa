@@ -771,7 +771,8 @@
   }
   // Quick controls: preset positions, Open/Stop/Close, Connection and individual seats,
   // built from the sofa's own cover entities. Needs no other custom cards.
-  const QUICK_DEFAULT_PRESETS = [0, 55, 90, 100];
+  // Presets are each cover's native favorite positions; these are Home Assistant's defaults.
+  const QUICK_DEFAULT_PRESETS = [0, 25, 75, 100];
   function quickPresets(value) {
     if (!Array.isArray(value)) return QUICK_DEFAULT_PRESETS.slice();
     const presets = [];
@@ -808,6 +809,7 @@
       this._connection = null;
       this._seatsButton = null;
       this._scrim = null;
+      this._builtKey = "";
       this.shadowRoot.innerHTML = [
         "<style>",
         ":host{display:block;color:var(--primary-text-color);font-family:var(--ha-font-family-body,var(--primary-font-family,inherit))}ha-card{display:block;padding:12px}",
@@ -825,12 +827,13 @@
       ].join("");
     }
     static getConfigElement() { return document.createElement("adjustable-sofa-quick-card-editor"); }
-    static getStubConfig() { return { device_id: "", name: "All seats", presets: QUICK_DEFAULT_PRESETS.slice() }; }
+    static getStubConfig() { return { device_id: "", name: "All seats" }; }
     getCardSize() { return 4; }
     getGridOptions() { return { columns: 12, rows: "auto" }; }
     setConfig(config) {
       if (!config || typeof config !== "object") throw new Error("Invalid configuration");
-      this._config = { ...config, presets: quickPresets(config.presets) };
+      // A YAML `presets` list overrides the covers' native favorites; otherwise it is null.
+      this._config = { ...config, presets: Array.isArray(config.presets) ? quickPresets(config.presets) : null };
       this._info = null;
       this._seatsOpen = false;
       this._error = "";
@@ -865,6 +868,21 @@
         if (this._config.device_id !== device) void this._resolve();
       }
     }
+    _presetsFor(entity) {
+      if (this._config.presets) return this._config.presets;
+      return quickPresets(this._hass?.states[entity]?.attributes.favorite_positions);
+    }
+    _coverEntities() {
+      const seats = Array.isArray(this._info?.seats) ? this._info.seats : [];
+      const entities = [];
+      if (this._info?.all_seats_entity) entities.push(this._info.all_seats_entity);
+      else if (seats.length === 1) entities.push(seats[0].entity_id);
+      if (this._config.show_seats !== false && seats.length > 1) entities.push(...seats.map((seat) => seat.entity_id));
+      return entities;
+    }
+    _presetKey() {
+      return JSON.stringify(this._coverEntities().map((entity) => this._presetsFor(entity)));
+    }
     _action(icon, label, onClick) {
       const button = quickEl("button", { type: "button" }, quickEl("ha-icon", { icon }), quickEl("span", { text: label }));
       button.onclick = onClick;
@@ -877,7 +895,7 @@
         quickEl("ha-icon", { icon }), quickEl("span", { class: "title", text: title }), block.state);
       block.head.onclick = () => this._moreInfo(entity);
       const presets = quickEl("div", { class: "presets", role: "group", "aria-label": title + " preset positions" });
-      block.presets = this._config.presets.map((value) => {
+      block.presets = this._presetsFor(entity).map((value) => {
         const button = quickEl("button", { type: "button", text: value + "%", "aria-label": title + " " + value + " percent" });
         button.onclick = () => this._call("cover", "set_cover_position", { entity_id: entity, position: value });
         presets.append(button);
@@ -905,7 +923,9 @@
       this._seatsButton = null;
       this._scrim?.remove();
       this._scrim = null;
+      this._builtKey = "";
       if (!this._config.device_id || !this._info) return;
+      this._builtKey = this._presetKey();
       const seats = Array.isArray(this._info.seats) ? this._info.seats : [];
       if (this._info.all_seats_entity) {
         content.append(this._block(this._info.all_seats_entity, this._config.name || "All seats", "mdi:sofa"));
@@ -980,6 +1000,8 @@
         : this._error || (this._info ? "" : "Loading…");
       const hass = this._hass;
       if (!hass || !this._info) return;
+      // Favorites can change in Home Assistant at any time; rebuild the preset buttons to match.
+      if (this._builtKey !== this._presetKey()) this._build();
       for (const block of this._blocks) {
         const state = hass.states[block.entity];
         const available = !!state && state.state !== "unavailable";
@@ -1030,14 +1052,7 @@
   }
 
   class SofaQuickCardEditor extends HTMLElement {
-    setConfig(config) {
-      this._config = { ...config };
-      const current = quickPresets(config.presets);
-      const typed = quickPresets(String(this._presetsText ?? "").split(/[\s,]+/).filter(Boolean));
-      // Keep what the user is typing unless the config changed from elsewhere (e.g. YAML).
-      if (this._presetsText === undefined || typed.join() !== current.join()) this._presetsText = current.join(", ");
-      this._render();
-    }
+    setConfig(config) { this._config = { ...config }; this._render(); }
     set hass(hass) { this._hass = hass; this._render(); }
     _render() {
       if (!this._hass || !this._config) return;
@@ -1046,25 +1061,18 @@
         this._form.schema = [
           { name: "device_id", required: true, selector: { device: { integration: "adjustable_sofa" } } },
           { name: "name", selector: { text: {} } },
-          { name: "presets", selector: { text: {} } },
           { name: "show_seats", selector: { boolean: {} } },
         ];
         const labels = {
           device_id: "Sofa",
           name: "Title for the all seats control",
-          presets: "Preset positions (percentages, comma separated, up to 6)",
           show_seats: "Show individual seats",
         };
         this._form.computeLabel = (field) => labels[field.name] || field.name;
         this._form.addEventListener("value-changed", (event) => {
           const value = event.detail.value;
-          this._presetsText = value.presets ?? this._presetsText;
-          const config = {
-            ...this._config,
-            device_id: value.device_id,
-            show_seats: value.show_seats,
-            presets: quickPresets(String(this._presetsText).split(/[\s,]+/).filter(Boolean)),
-          };
+          // Keep every other key, including a YAML-only `presets` override.
+          const config = { ...this._config, device_id: value.device_id, show_seats: value.show_seats };
           if (value.name) config.name = value.name; else delete config.name;
           this._config = config;
           this.dispatchEvent(new CustomEvent("config-changed", { detail: { config }, bubbles: true, composed: true }));
@@ -1072,7 +1080,7 @@
         this.append(this._form);
       }
       this._form.hass = this._hass;
-      this._form.data = { name: "", show_seats: true, ...this._config, presets: this._presetsText ?? "" };
+      this._form.data = { name: "", show_seats: true, ...this._config };
     }
   }
   if (!customElements.get("adjustable-sofa-quick-card")) customElements.define("adjustable-sofa-quick-card", SofaQuickCard);
