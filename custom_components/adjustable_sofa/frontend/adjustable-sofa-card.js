@@ -1,4 +1,4 @@
-/* Adjustable Sofa 0.12.7. No libraries or extracted companion-app code. */
+/* Adjustable Sofa 0.12.8. No libraries or extracted companion-app code. */
 (() => {
   class HoldGesture {
     constructor(request, options = {}) {
@@ -1004,9 +1004,11 @@
         // Narrow cards: keep the Connection state, drop its label, and shrink the seats button.
         "@container (max-width:260px){.pill .pill-label,.pill .pill-sep{display:none}.pill{padding:0 10px}.seats{width:auto;min-width:44px;padding:0 10px}}",
         // The pop-up is a modal <dialog> in the browser's top layer, so dashboard cards that
-        // use transforms or backdrop filters cannot clip or reposition it.
-        ".scrim{position:fixed;inset:0;z-index:10;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;padding:16px;padding-inline-start:calc(16px + var(--sofa-content-inset,0px));color:inherit;background:var(--mdc-dialog-scrim-color,rgba(0,0,0,.32))}",
-        ".scrim[hidden],.scrim:not([open]){display:none}.scrim::backdrop{background:transparent}",
+        // use transforms or backdrop filters cannot clip or reposition it. Browsers make a
+        // modal dialog a scroll container; while the sheet slides in from below, focusing
+        // inside it would scroll the dialog and the sheet would jump. Clip it instead.
+        ".scrim{position:fixed;inset:0;z-index:10;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;overflow:hidden;overflow:clip;overscroll-behavior:contain;display:flex;align-items:center;justify-content:center;padding:16px;padding-inline-start:calc(16px + var(--sofa-content-inset,0px));color:inherit;background:var(--mdc-dialog-scrim-color,rgba(0,0,0,.32))}",
+        ".scrim[hidden],.scrim:not([open]){display:none}.scrim::backdrop{background:transparent}.scrim:focus{outline:none}",
         // Like Bubble Card's pop-up: the theme's card colour (--ha-card-background, else
         // --card-background-color) at 88% opacity and 2% lighter, over a 10px blur of the
         // dashboard, so even a theme with an opaque card colour gets a see-through pop-up.
@@ -1029,7 +1031,7 @@
         // Adaptive pop-up: a bottom sheet on phones and other small touch screens.
         "@media (max-width:600px),(pointer:coarse) and (max-width:900px) and (max-height:600px){",
         ".scrim{align-items:flex-end;padding:0}",
-        ".dialog{width:100%;max-height:85vh;border-radius:var(--ha-dialog-border-radius,var(--sofa-radius)) var(--ha-dialog-border-radius,var(--sofa-radius)) 0 0;animation:sofa-sheet .25s cubic-bezier(.2,.8,.2,1)}",
+        ".dialog{width:100%;max-height:85vh;max-height:85dvh;border-radius:var(--ha-dialog-border-radius,var(--sofa-radius)) var(--ha-dialog-border-radius,var(--sofa-radius)) 0 0;animation:sofa-sheet .25s cubic-bezier(.2,.8,.2,1)}",
         ".sheet{padding:8px 16px calc(16px + env(safe-area-inset-bottom,0px))}",
         ".dialog-head{padding-top:14px}.handle{display:block;position:absolute;top:0;left:50%;transform:translateX(-50%);width:40px;height:5px;border-radius:3px;background:var(--divider-color)}}",
         "@media (prefers-reduced-motion:reduce){.dialog{animation:none}}",
@@ -1187,7 +1189,9 @@
       }
     }
     _buildSeatsPopup(seats) {
-      const scrim = quickEl("dialog", { class: "scrim", hidden: "", "aria-modal": "true", "aria-labelledby": "seats-title" });
+      // showModal() focuses the dialog itself (autofocus), which always fills the screen,
+      // rather than a button that may still be below it mid-animation.
+      const scrim = quickEl("dialog", { class: "scrim", hidden: "", tabindex: "-1", autofocus: "", "aria-modal": "true", "aria-labelledby": "seats-title" });
       const close = quickEl("button", { type: "button", class: "close", "aria-label": "Close individual seats" },
         quickEl("ha-icon", { icon: "mdi:close" }));
       close.onclick = () => this._closeSeats();
@@ -1211,13 +1215,13 @@
     _openSeats() {
       this._seatsOpen = true;
       this._update();
-      this._scrim?.querySelector(".close")?.focus();
+      this._scrim?.querySelector(".close")?.focus({ preventScroll: true });
     }
     _closeSeats() {
       if (!this._seatsOpen) return;
       this._seatsOpen = false;
       this._update();
-      this._seatsButton?.focus();
+      this._seatsButton?.focus({ preventScroll: true });
     }
     _popupKey(event, dialog) {
       if (event.key === "Escape") {

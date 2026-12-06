@@ -894,3 +894,52 @@ test("the seats button is about a fifth of the card wide, compact on narrow card
   assert.match(css, /\.seats\{[^}]*min-width:56px;width:clamp\(56px,20cqw,120px\)/);
   assert.match(css, /@container \(max-width:260px\)\{[^}]*\}[^@]*\.seats\{width:auto;min-width:44px;padding:0 10px\}/);
 });
+
+test("opening the pop-up cannot scroll it: the dialog clips, and focus moves without scrolling", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const css = card.shadowRoot.querySelector("style").textContent;
+  // A modal <dialog> is a scroll container by default; the sliding sheet would make it scroll.
+  assert.match(css, /\.scrim\{[^}]*overflow:hidden;overflow:clip;overscroll-behavior:contain/);
+  assert.match(css, /\.dialog\{width:100%;max-height:85vh;max-height:85dvh;/);
+  const scrim = card.shadowRoot.querySelector(".scrim");
+  // showModal() focuses the full-screen dialog itself, never an off-screen button.
+  assert.ok(scrim.hasAttribute("autofocus"));
+  assert.equal(scrim.getAttribute("tabindex"), "-1");
+
+  const focusCalls = [];
+  const close = scrim.querySelector(".close");
+  close.focus = (options) => focusCalls.push(["close", options]);
+  const toggle = seatsToggle(card);
+  toggle.focus = (options) => focusCalls.push(["seats", options]);
+  toggle.click();
+  close.click();
+  same(focusCalls, [["close", { preventScroll: true }], ["seats", { preventScroll: true }]]);
+});
+
+test("the pop-up's layout and sidebar offset are applied before showModal() paints it", async () => {
+  const window = load();
+  const dash = fakeDashboard(window, 256);
+  const card = await mountIn(window, dash.view, makeHass(THREE, DEFAULT_STATES()));
+  const scrim = card.shadowRoot.querySelector(".scrim");
+  const calls = [];
+  scrim.showModal = function showModal() {
+    calls.push({ inset: this.style.getPropertyValue("--sofa-content-inset"), hidden: this.hidden });
+    this.setAttribute("open", "");
+  };
+  scrim.close = function close() { this.removeAttribute("open"); };
+  seatsToggle(card).click();
+  same(calls, [{ inset: "256px", hidden: false }]);
+});
+
+test("the bottom sheet gets its zero offset before showModal() too", async () => {
+  const window = load();
+  window.matchMedia = (query) => ({ matches: query.includes("max-width:600px"), media: query });
+  const dash = fakeDashboard(window, 256);
+  const card = await mountIn(window, dash.view, makeHass(THREE, DEFAULT_STATES()));
+  const scrim = card.shadowRoot.querySelector(".scrim");
+  const insets = [];
+  scrim.showModal = function showModal() { insets.push(this.style.getPropertyValue("--sofa-content-inset")); this.setAttribute("open", ""); };
+  seatsToggle(card).click();
+  same(insets, ["0px"]);
+});

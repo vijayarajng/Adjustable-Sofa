@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.12.8
+
+- Fix the Individual seats pop-up jumping when it opens on phones. The bottom sheet
+  slides in from below, and the browser treats a modal dialog as a scroll container:
+  focusing the close button while it was still below the screen scrolled the dialog,
+  so the sheet first appeared near the top of the screen and then snapped down. The
+  dialog now clips instead of scrolling, `showModal()` focuses the full-screen dialog
+  itself, and focus moves to the close button (and back to the seats button on close)
+  without scrolling. The sheet's height limit also uses `dvh`, so iOS's toolbar does
+  not change it.
+
 ## 0.12.7
 
 - The Individual seats pop-up is centred on the dashboard area beside the sidebar
