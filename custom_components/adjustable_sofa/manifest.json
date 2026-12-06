@@ -1,6 +1,10 @@
 {
   "domain": "adjustable_sofa",
   "name": "Adjustable Sofa",
+  "after_dependencies": [
+    "frontend",
+    "lovelace"
+  ],
   "bluetooth": [
     {
       "connectable": true,
@@ -14,17 +18,17 @@
       "manufacturer_id": 18259
     }
   ],
-  "codeowners": [],
+  "codeowners": [
+    "@vijayarajng"
+  ],
   "config_flow": true,
   "dependencies": [
     "bluetooth"
   ],
+  "documentation": "https://github.com/vijayarajng/Adjustable-Sofa",
   "integration_type": "device",
   "iot_class": "local_push",
+  "issue_tracker": "https://github.com/vijayarajng/Adjustable-Sofa/issues",
   "requirements": [],
-  "version": "0.11.0",
-  "after_dependencies": [
-    "frontend",
-    "lovelace"
-  ]
+  "version": "0.11.0"
 }
