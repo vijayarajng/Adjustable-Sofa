@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.4
+
+Redesign the Individual seats pop-up to match Bubble Card's adaptive dialog: a title
+pill with a seat icon and a round close button, then one compact rounded panel per
+seat. The pop-up surface is the theme's card background over a strong blur of the
+dashboard, as in Bubble Card, instead of a solid page-colour base.
+
 ## 0.12.3
 
 Fix covers always reporting `favorite_positions: null`, so the Quick controls card

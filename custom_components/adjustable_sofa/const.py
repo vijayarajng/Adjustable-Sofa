@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Final
 
 DOMAIN: Final = "adjustable_sofa"
-VERSION: Final = "0.12.3"
+VERSION: Final = "0.12.4"
 CONF_SECTION_COUNT: Final = "section_count"
 CONF_REVERSE_DIRECTIONS: Final = "reverse_directions"
 MANUFACTURER_ID: Final = 0x4753

@@ -272,9 +272,15 @@ test("card styling uses only theme variables, with no colours of its own", () =>
   const css = card.shadowRoot.querySelector("style").textContent;
   // The pop-up backdrop may dim with a neutral fallback; nothing else may set a colour.
   const withoutScrim = css.replace(/\.scrim\{[^}]*\}/, "");
-  assert.doesNotMatch(withoutScrim, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|color-mix|gradient|backdrop-filter/i);
-  assert.match(css, /var\(--ha-card-background,var\(--card-background-color\)\)/);
-  assert.match(css, /background:var\(--primary-background-color\)/);
+  assert.doesNotMatch(withoutScrim, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|gradient/i);
+  // Mixing is only allowed between theme variables and transparency.
+  for (const mix of withoutScrim.match(/color-mix\([^;}]*\)/g) || []) {
+    assert.match(mix, /^color-mix\(in srgb,var\(--[a-z-]+\) \d+%,transparent\)$/, mix);
+  }
+  // Blur is only for the pop-up surface, like Bubble Card; the card itself never blurs.
+  const blurred = [...css.matchAll(/([^{}]+)\{[^}]*backdrop-filter/g)].map((m) => m[1].trim());
+  same(blurred, [".dialog"]);
+  assert.match(css, /\.dialog\{[^}]*background:var\(--ha-card-background,var\(--card-background-color\)\)/);
 });
 
 test("individual seats open in a modal pop-up and start closed", async () => {
@@ -293,6 +299,38 @@ test("individual seats open in a modal pop-up and start closed", async () => {
   const dialog = scrim.querySelector(".dialog");
   assert.equal(dialog.querySelector("h3").textContent, "Individual seats");
   assert.deepEqual([...dialog.querySelectorAll(".title")].map((t) => t.textContent), ["Left", "Middle", "Right"]);
+});
+
+test("the pop-up looks like Bubble Card's: title pill, round close, one panel per seat", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  seatsToggle(card).click();
+  const dialog = card.shadowRoot.querySelector(".scrim .dialog");
+  const head = dialog.querySelector(".dialog-head");
+  same([...head.children].map((el) => el.className), ["handle", "title-pill", "close"]);
+  const pill = head.querySelector(".title-pill");
+  assert.equal(pill.querySelector(".icon-tile ha-icon").getAttribute("icon"), "mdi:seat-outline");
+  assert.equal(pill.querySelector("h3").textContent, "Individual seats");
+  assert.equal(head.querySelector(".close").getAttribute("aria-label"), "Close individual seats");
+  assert.equal(dialog.querySelectorAll(".connection").length, 0, "no Connection pill in the pop-up");
+  const panels = [...dialog.querySelectorAll(".block")];
+  same(panels.map((b) => b.querySelector(".title").textContent), ["Left", "Middle", "Right"]);
+  for (const panel of panels) {
+    assert.ok(panel.querySelector(".icon-tile ha-icon"));
+    assert.match(panel.querySelector(".state").textContent, /^Open \u2022 \d+%$/);
+    same(presetLabels(panel), ["0%", "55%", "90%", "100%"]);
+    same([...panel.querySelectorAll(".actions button")].map((b) => b.textContent.trim()), ["Open", "Stop", "Close"]);
+    for (const button of panel.querySelectorAll(".actions button")) assert.ok(button.querySelector("ha-icon"));
+  }
+});
+
+test("the pop-up is a centred dialog on large screens and a bottom sheet on small ones", () => {
+  const window = load();
+  const css = window.document.createElement("adjustable-sofa-quick-card").shadowRoot.querySelector("style").textContent;
+  assert.match(css, /\.scrim\{[^}]*align-items:center;justify-content:center/);
+  const small = css.slice(css.indexOf("@media (max-width:600px)"));
+  assert.match(small, /\.scrim\{align-items:flex-end;padding:0\}/);
+  assert.match(small, /\.dialog\{width:100%;max-height:85vh/);
 });
 
 test("the pop-up closes with its close button, Escape, or a backdrop tap", async () => {

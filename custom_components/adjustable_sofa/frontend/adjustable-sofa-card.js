@@ -1,4 +1,4 @@
-/* Adjustable Sofa 0.12.3. No libraries or extracted companion-app code. */
+/* Adjustable Sofa 0.12.4. No libraries or extracted companion-app code. */
 (() => {
   class HoldGesture {
     constructor(request, options = {}) {
@@ -914,15 +914,23 @@
         "@container (max-width:400px){.pill .pill-label,.pill .pill-sep{display:none}.pill{padding:8px 12px}.seats{min-width:48px;padding:8px 12px}.icon-tile{width:48px;height:48px}}",
         // The pop-up is a modal <dialog> in the browser's top layer, so dashboard cards that
         // use transforms or backdrop filters cannot clip or reposition it.
-        ".scrim{position:fixed;inset:0;z-index:10;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;padding:16px;color:inherit;background:var(--mdc-dialog-scrim-color,rgba(0,0,0,.32));-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}",
+        ".scrim{position:fixed;inset:0;z-index:10;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;padding:16px;color:inherit;background:var(--mdc-dialog-scrim-color,rgba(0,0,0,.32))}",
         ".scrim[hidden],.scrim:not([open]){display:none}.scrim::backdrop{background:transparent}",
-        // A see-through theme card background would show the dashboard through the pop-up, so
-        // the theme's card background sits on the theme's solid page background.
-        ".dialog{box-sizing:border-box;display:flex;width:min(460px,100%);max-height:min(85vh,100%);border-radius:var(--ha-dialog-border-radius,var(--sofa-radius));overflow:hidden;background:var(--primary-background-color);box-shadow:var(--ha-card-box-shadow,none);animation:sofa-pop .18s ease-out}",
-        ".sheet{box-sizing:border-box;flex:1;display:grid;gap:16px;align-content:start;overflow:auto;overscroll-behavior:contain;padding:16px;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color)}",
-        ".sheet .block+.block{padding-top:16px;border-top:1px solid var(--divider-color)}",
-        ".dialog-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px}.dialog-head h3{margin:0;font:inherit;font-size:18px;font-weight:600}",
-        ".close{display:flex;align-items:center;justify-content:center;width:44px;padding:0;border-radius:50%}",
+        // Like Bubble Card's pop-up: the theme's card background over a strong blur of the
+        // dashboard, so see-through themes stay legible without a colour of our own.
+        ".dialog{box-sizing:border-box;display:flex;width:min(480px,100%);max-height:min(85vh,100%);border-radius:var(--ha-dialog-border-radius,var(--sofa-radius));overflow:hidden;background:var(--ha-card-background,var(--card-background-color));-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);box-shadow:var(--ha-card-box-shadow,none);animation:sofa-pop .18s ease-out}",
+        ".sheet{box-sizing:border-box;flex:1;display:grid;gap:8px;align-content:start;overflow:auto;overscroll-behavior:contain;padding:14px;color:var(--primary-text-color)}",
+        // Header: a wide pill with an icon tile and the title, plus a separate round close button.
+        ".dialog-head{position:relative;display:flex;align-items:center;gap:8px;margin-bottom:4px}",
+        ".title-pill{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:48px;box-sizing:border-box;padding:6px 16px 6px 6px;border-radius:var(--sofa-radius);background:var(--input-fill-color,var(--secondary-background-color))}",
+        ".title-pill .icon-tile{width:36px;height:36px}.title-pill .icon-tile ha-icon{--mdc-icon-size:20px}",
+        ".dialog-head h3{margin:0;font:inherit;font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+        ".close{flex:none;display:flex;align-items:center;justify-content:center;width:48px;min-height:48px;padding:0;border-radius:50%}",
+        // Each seat is its own compact panel, a step apart from the dialog surface.
+        ".sheet .block{gap:8px;padding:10px;border-radius:var(--sofa-radius);border:1px solid var(--divider-color);background:var(--secondary-background-color);background:color-mix(in srgb,var(--secondary-background-color) 40%,transparent)}",
+        ".sheet .head{min-height:40px;gap:10px}.sheet .icon-tile{width:36px;height:36px}.sheet .icon-tile ha-icon{--mdc-icon-size:20px}",
+        ".sheet .title{font-size:14px;font-weight:600}.sheet .state{font-size:12px}",
+        ".sheet .presets,.sheet .actions{gap:6px}.sheet .presets button,.sheet .actions button{min-height:36px;padding:6px 8px;font-size:13px}.sheet .actions ha-icon{--mdc-icon-size:16px}",
         ".handle{display:none}",
         "@keyframes sofa-pop{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}",
         "@keyframes sofa-sheet{from{transform:translateY(100%)}to{transform:none}}",
@@ -1091,9 +1099,11 @@
       const close = quickEl("button", { type: "button", class: "close", "aria-label": "Close individual seats" },
         quickEl("ha-icon", { icon: "mdi:close" }));
       close.onclick = () => this._closeSeats();
+      const titlePill = quickEl("div", { class: "title-pill" },
+        quickEl("span", { class: "icon-tile", "aria-hidden": "true" }, quickEl("ha-icon", { icon: "mdi:seat-outline" })),
+        quickEl("h3", { id: "seats-title", text: "Individual seats" }));
       const sheet = quickEl("div", { class: "sheet" },
-        quickEl("div", { class: "dialog-head" }, quickEl("span", { class: "handle", "aria-hidden": "true" }),
-          quickEl("h3", { id: "seats-title", text: "Individual seats" }), close));
+        quickEl("div", { class: "dialog-head" }, quickEl("span", { class: "handle", "aria-hidden": "true" }), titlePill, close));
       for (const seat of seats) sheet.append(this._block(seat.entity_id, seat.name, "mdi:seat-outline"));
       const dialog = quickEl("div", { class: "dialog" }, sheet);
       scrim.append(dialog);
