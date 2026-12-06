@@ -35,8 +35,7 @@ Use this if you do not use HACS.
    [latest release](https://github.com/vijayarajng/Adjustable-Sofa/releases/latest)
    and extract it.
 2. Copy its `custom_components/adjustable_sofa` folder to
-   `config/custom_components/adjustable_sofa`, replacing any existing copy. Leave
-   adjustable_bed untouched.
+   `config/custom_components/adjustable_sofa`, replacing any existing copy.
 3. Restart HA and refresh the browser/app dashboard.
 4. When upgrading, keep the existing entry and Reverse directions ON for your
    sofa. Existing device/entity IDs and action names are preserved.
@@ -48,8 +47,8 @@ Do not install the same copy through both HACS and a manual copy.
 
 After installing, add Adjustable Sofa from discovery or its integration
 picker. Manual address setup needs a visible connectable standard-GS advertisement.
-Close the GS mini-app before connecting. If the same sofa is still enabled in
-Adjustable Bed, disable only that sofa entry there; other beds can stay enabled.
+Close the GS mini-app before connecting. Only one integration can hold the sofa's
+Bluetooth connection at a time, so disable any other integration entry for this sofa.
 
 Intended baseline: HA 2026.11+ / Python 3.14.2+. Tests run on HA 2026.12.0b2;
 earlier versions have not been run.
