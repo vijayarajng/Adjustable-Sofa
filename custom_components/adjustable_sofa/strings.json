@@ -1,0 +1,439 @@
+{
+  "title": "Adjustable Sofa",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a GS sofa",
+        "description": "Enter the Bluetooth address of a standard GS SF sofa visible through your Home Assistant adapter or ESPHome proxy. Setup does not connect or move it. Motion starts disabled.",
+        "data": {
+          "address": "Bluetooth address",
+          "name": "Name"
+        }
+      },
+      "bluetooth_confirm": {
+        "title": "Add GS sofa",
+        "description": "Found a standard GS sofa at {address} with {count} sections. Setup does not move it. Use Connect on the Adjustable Sofa card or turn on the Connection switch when ready."
+      }
+    },
+    "error": {
+      "invalid_address": "Enter the sofa Bluetooth address in AA:BB:CC:DD:EE:FF format.",
+      "not_supported": "A connectable standard GS sofa advertisement was not found. Close the GS app and check the proxy.",
+      "address_in_use": "This sofa is already enabled in Adjustable Bed. Disable only that sofa entry before adding it here."
+    },
+    "abort": {
+      "already_configured": "This sofa is already configured.",
+      "not_supported": "A connectable standard GS sofa advertisement was not found. Close the GS app and check the proxy.",
+      "address_in_use": "This sofa is already enabled in Adjustable Bed. Disable only that sofa entry before adding it here."
+    }
+  },
+  "entity": {
+    "button": {
+      "read_status": {
+        "name": "Refresh status (diagnostic)"
+      },
+      "disconnect": {
+        "name": "Disconnect"
+      },
+      "stop": {
+        "name": "Stop"
+      },
+      "extend": {
+        "name": "Section {section} extend (tap)"
+      },
+      "retract": {
+        "name": "Section {section} retract (tap)"
+      },
+      "all_extend": {
+        "name": "All sections extend (tap)"
+      },
+      "all_retract": {
+        "name": "All sections retract (tap)"
+      },
+      "seat_extend": {
+        "name": "{name} extend (tap)"
+      },
+      "seat_retract": {
+        "name": "{name} retract (tap)"
+      },
+      "position_reference": {
+        "name": "{name} confirm fully closed"
+      },
+      "confirm_positions": {
+        "name": "Confirm estimates unchanged"
+      },
+      "invalidate_positions": {
+        "name": "Remote or app used"
+      }
+    },
+    "switch": {
+      "enable_motion": {
+        "name": "Connection"
+      },
+      "reverse_directions": {
+        "name": "Reverse directions"
+      }
+    },
+    "sensor": {
+      "connection": {
+        "name": "Connection",
+        "state": {
+          "disconnected": "Disconnected",
+          "connecting": "Connecting",
+          "connected": "Connected"
+        }
+      },
+      "operation_mode": {
+        "name": "Operation mode",
+        "state": {
+          "jog": "Jog",
+          "one_touch": "One touch",
+          "combined": "Combined",
+          "non_stop": "Nonstop"
+        }
+      }
+    },
+    "select": {
+      "operation_mode": {
+        "name": "Operation mode",
+        "state": {
+          "jog": "Jog",
+          "one_touch": "One-touch"
+        }
+      }
+    },
+    "number": {
+      "position": {
+        "name": "{name} estimated opening"
+      },
+      "opening_seconds": {
+        "name": "{name} full opening time"
+      },
+      "closing_seconds": {
+        "name": "{name} full closing time"
+      },
+      "opening_buffer_seconds": {
+        "name": "{name} opening endpoint extra time"
+      },
+      "closing_buffer_seconds": {
+        "name": "{name} closing endpoint extra time"
+      }
+    },
+    "cover": {
+      "seat": {
+        "name": "{name}"
+      },
+      "all_seats": {
+        "name": "All seats"
+      }
+    }
+  },
+  "services": {
+    "read_status": {
+      "name": "Read status",
+      "description": "Connect and read identification and existing operation mode. Sends no movement or settings writes.",
+      "fields": {
+        "device_id": {
+          "name": "Device",
+          "description": "The Adjustable Sofa device."
+        }
+      }
+    },
+    "move": {
+      "name": "Move selected seats",
+      "description": "A bounded jog-mode hold followed by release. For one-touch use Press a direction button.",
+      "fields": {
+        "device_id": {
+          "name": "Device"
+        },
+        "section": {
+          "name": "Seats",
+          "description": "Choose one or more seats. Select All on its own. Seat numbers are controller indexes."
+        },
+        "direction": {
+          "name": "Direction"
+        },
+        "duration": {
+          "name": "Duration",
+          "description": "Requested hold in seconds, 0.1\u201310. The release tail follows the hold."
+        }
+      }
+    },
+    "stop": {
+      "name": "Stop",
+      "description": "Clear held buttons in jog mode. In one-touch mode, tap any direction to interrupt; a tap can start an idle sofa, so it is not an unconditional Stop.",
+      "fields": {
+        "device_id": {
+          "name": "Device"
+        }
+      }
+    },
+    "press": {
+      "name": "Press a direction button",
+      "description": "A short native press. Jog mode moves briefly; one-touch starts travel or interrupts global sofa movement. Release does not stop one-touch travel.",
+      "fields": {
+        "device_id": {
+          "name": "Device"
+        },
+        "section": {
+          "name": "Seats",
+          "description": "Choose one or more seats. Select All on its own. Seat numbers are controller indexes."
+        },
+        "direction": {
+          "name": "Direction"
+        }
+      }
+    },
+    "set_operation_mode": {
+      "name": "Set operation mode",
+      "description": "Set Jog or One-touch explicitly while the sofa is stationary and no command/guide is active. Confirm readback before keeping controls ready.",
+      "fields": {
+        "device_id": {
+          "name": "Device"
+        },
+        "mode": {
+          "name": "Operation mode"
+        }
+      }
+    },
+    "configure_position": {
+      "name": "Configure travel times",
+      "description": "Save separately measured full opening and closing seconds. The sofa must be stationary, with no active command or guide. Does not move the sofa.",
+      "fields": {
+        "device_id": {
+          "name": "Sofa"
+        },
+        "section": {
+          "name": "Controller section",
+          "description": "Original controller section ID, independent of physical seat display order."
+        },
+        "opening_seconds": {
+          "name": "Full opening time (seconds)"
+        },
+        "closing_seconds": {
+          "name": "Full closing time (seconds)"
+        }
+      }
+    },
+    "set_position_reference": {
+      "name": "Confirm fully closed",
+      "description": "Record the selected seat as physically fully closed (0%). The sofa must be stationary, with no active command or guide. Sends no sofa commands.",
+      "fields": {
+        "device_id": {
+          "name": "Sofa"
+        },
+        "section": {
+          "name": "Controller section",
+          "description": "Original controller section ID, independent of physical seat display order."
+        }
+      }
+    },
+    "set_position": {
+      "name": "Set estimated opening",
+      "description": "Jog-only timed positioning for one calibrated, referenced seat. This is an estimate, not position feedback.",
+      "fields": {
+        "device_id": {
+          "name": "Sofa"
+        },
+        "section": {
+          "name": "Controller section",
+          "description": "Original controller section ID, independent of physical seat display order."
+        },
+        "position": {
+          "name": "Estimated opening (%)"
+        }
+      }
+    },
+    "confirm_positions": {
+      "name": "Confirm estimates unchanged",
+      "description": "Confirm the seats have not moved since their last trusted estimate. The sofa must be stationary, with no active command or guide. Does not move the sofa.",
+      "fields": {
+        "device_id": {
+          "name": "Sofa"
+        }
+      }
+    },
+    "invalidate_positions": {
+      "name": "Remote or app used",
+      "description": "Mark all seat estimates unknown after untracked motion. Does not move the sofa.",
+      "fields": {
+        "device_id": {
+          "name": "Sofa"
+        }
+      }
+    },
+    "connect": {
+      "name": "Connect",
+      "description": "Connect, verify the sofa and read its mode, then make controls ready. Sends no motor commands.",
+      "fields": {
+        "device_id": {
+          "name": "Sofa"
+        }
+      }
+    },
+    "disconnect": {
+      "name": "Disconnect",
+      "description": "End active control and disconnect. One-touch travel can continue after disconnecting.",
+      "fields": {
+        "device_id": {
+          "name": "Sofa"
+        }
+      }
+    },
+    "configure_endpoint_buffers": {
+      "name": "Set endpoint extra time",
+      "description": "Save extra opening and closing seconds for one seat. Applies only to 100%/0% runs, including All seats. Stationary and idle only; sends no sofa commands and preserves calibration/position.",
+      "fields": {
+        "device_id": {
+          "name": "Sofa"
+        },
+        "section": {
+          "name": "Controller section"
+        },
+        "opening_buffer_seconds": {
+          "name": "Extra opening time (seconds)"
+        },
+        "closing_buffer_seconds": {
+          "name": "Extra closing time (seconds)"
+        }
+      }
+    }
+  },
+  "selector": {
+    "direction": {
+      "options": {
+        "extend": "Extend",
+        "retract": "Retract"
+      }
+    },
+    "operation_mode": {
+      "options": {
+        "jog": "Jog",
+        "one_touch": "One-touch"
+      }
+    }
+  },
+  "exceptions": {
+    "advertisement": {
+      "message": "The device is not advertising the configured standard GS sofa route."
+    },
+    "not_found": {
+      "message": "The sofa is not visible through a connectable Bluetooth adapter or proxy."
+    },
+    "connection": {
+      "message": "Could not connect to the sofa."
+    },
+    "transport": {
+      "message": "The sofa does not expose the expected FF00/FF02/FF01 transport."
+    },
+    "identity": {
+      "message": "The sofa did not provide a valid SF identification reply."
+    },
+    "mode": {
+      "message": "The sofa must report jog or one-touch mode before controls can be enabled."
+    },
+    "jog_required": {
+      "message": "Press-and-hold and timed movement require jog mode. In one-touch mode, use a direction button to start or interrupt travel."
+    },
+    "one_touch_stop": {
+      "message": "In one-touch mode, tap either direction to interrupt travel. The same tap can start an idle sofa; there is no unconditional Stop command."
+    },
+    "hold_busy": {
+      "message": "The sofa is finishing another command. Wait for release, then try again."
+    },
+    "hold_token": {
+      "message": "This hold has expired or belongs to a different browser. Release and press again."
+    },
+    "mode_value": {
+      "message": "Choose Jog or One-touch mode."
+    },
+    "mode_enabled": {
+      "message": "Finish the current command or calibration guide before changing operation mode. Change modes only while the sofa is stationary."
+    },
+    "mode_verify": {
+      "message": "The sofa did not confirm the requested mode. Controls remain disabled."
+    },
+    "unauthorized": {
+      "message": "You do not have permission to control this sofa."
+    },
+    "reply_timeout": {
+      "message": "The sofa did not answer the read request in time."
+    },
+    "write": {
+      "message": "A Bluetooth write failed or timed out. Motion has been disabled."
+    },
+    "disconnected": {
+      "message": "The original sofa connection is no longer available."
+    },
+    "motion_disabled": {
+      "message": "Connect to the sofa before using a movement control."
+    },
+    "invalid_move": {
+      "message": "Choose available seats (no duplicates), extend/retract, and a duration from 0.1 to 10 seconds."
+    },
+    "stopped": {
+      "message": "The request was interrupted by Stop, disconnect, or disabling motion."
+    },
+    "closed": {
+      "message": "This Adjustable Sofa entry has been unloaded."
+    },
+    "device": {
+      "message": "Choose a loaded Adjustable Sofa device."
+    },
+    "address_in_use": {
+      "message": "This sofa is already enabled in Adjustable Bed. Disable that sofa entry first."
+    },
+    "position_calibration": {
+      "message": "Enter full opening and closing times from 1 to 60 seconds for this seat."
+    },
+    "position_target": {
+      "message": "Choose an estimated opening from 0 to 100 percent."
+    },
+    "position_unknown": {
+      "message": "Confirm this seat is fully closed, or use a full cover Open/Close run, before intermediate positioning."
+    },
+    "position_idle": {
+      "message": "Finish the current command or calibration guide before confirming or changing a position. Confirm fully closed only when the seat is stationary."
+    },
+    "position_small": {
+      "message": "This change is below the minimum 0.1-second movement. The estimate was left unchanged."
+    },
+    "calibration_busy": {
+      "message": "Finish or cancel guided calibration before using other controls."
+    },
+    "calibration_token": {
+      "message": "This calibration expired or belongs to another browser. Start the guide again."
+    },
+    "calibration_stage": {
+      "message": "This step is no longer current. Wait for the guide to update."
+    },
+    "calibration_measurement": {
+      "message": "The measurement was incomplete or outside 1\u201360 seconds. Start the guide again."
+    },
+    "calibration_interrupted": {
+      "message": "Calibration was interrupted. No new measurements were saved; start the guide again."
+    },
+    "endpoint_buffer": {
+      "message": "Enter opening and closing endpoint buffers from 0 to 10 seconds."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Map sections to seats",
+        "description": "Choose the controller section for each physical seat, in left-to-right order as you label your sofa. Each section must be used once. Stop the sofa and disconnect before saving. This only changes Home Assistant labels; it does not write sofa settings.",
+        "data": {
+          "single": "Seat",
+          "left": "Left seat",
+          "middle": "Middle seat",
+          "right": "Right seat",
+          "middle_left": "Middle left seat",
+          "middle_right": "Middle right seat"
+        }
+      }
+    },
+    "error": {
+      "invalid_seat_mapping": "Use each available section exactly once.",
+      "controls_enabled": "Stop the sofa and disconnect before changing its seat mapping."
+    }
+  }
+}

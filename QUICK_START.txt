@@ -1,0 +1,214 @@
+ADJUSTABLE SOFA 0.11.0 — CONFIGURABLE ENDPOINT EXTRA TIME
+
+UPGRADE WHEN READY
+Replace only config/custom_components/adjustable_sofa with the folder from
+Adjustable-Sofa-0.11.0.zip. Restart HA and fully reload the dashboard/browser or
+reopen the app. Keep the existing entry and Reverse directions ON.
+Adjustable Bed and ESPHome proxy firmware are untouched.
+
+ADD THE CARD
+Edit dashboard > Add card > Adjustable Sofa, then choose your sofa.
+The update automatically registers the card with a versioned resource URL.
+
+If the card still does not appear:
+1. Settings > Dashboards > top-right menu > Resources > Add resource.
+2. URL: /adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.11.0
+   Type: JavaScript module.
+   Update an existing Adjustable Sofa resource instead of making duplicates.
+3. Fully reload the page and reopen Add card.
+4. If necessary choose Manual and enter:
+   type: custom:adjustable-sofa-card
+   Then use Show visual editor to choose your sofa.
+
+For YAML-managed resources, add the URL above with type: module to your existing
+lovelace.resources list, reload resources/restart, and reload the browser.
+If the URL gives 404, check that the new component folder loaded after restart.
+These steps follow HA's guide:
+https://contributors.home-assistant.io/frontend/custom-ui/resources/
+
+SET EXTRA TIME FOR EACH ENDPOINT DIRECTION
+Calibration & position setup > physical seat:
+  Extra opening (seconds): added to 100% / Open.
+  Extra closing (seconds): added to 0% / Close.
+Choose 0–10 seconds per field and select Save extra time. Defaults are 0 seconds,
+so upgrading does not change movement durations until you configure them.
+Matching Number entities also appear in the device's configuration controls.
+
+Saving is local and sends no sofa command. No connection is needed; the sofa must
+be idle. Current estimates and measured travel times are retained. Values persist
+through restart/remapping, and guided recalibration preserves them.
+
+A closing calibration of 20 seconds plus a 1.5-second closing buffer plans a
+21.5-second endpoint hold, then the usual release cleanup. All seats uses every
+seat's own opening/closing buffer. Intermediate targets and guided calibration
+ignore buffers. Maximum planned endpoint time is 60 + 10 = 70 seconds, plus
+normal write/release cleanup and minimum-hold rounding. Endpoints remain estimates.
+
+FULL OPEN / CLOSE WITHOUT MANUAL POSITION CONFIRMATION
+0% runs calibrated closing time + closing buffer; 100% runs opening time +
+opening buffer.
+Open/Close buttons do the same. Every received endpoint request runs, even if
+HA already shows that endpoint or the position is unknown. Calibration times
+are required. Endpoint requests connect automatically and remain Jog-only.
+
+After the complete timed stroke and successful release cleanup, HA records the
+assumed 0%/100% reference. No Confirm fully closed or Remote / app used action is
+needed first. Intermediate percentages still require a known estimate and use
+the ordinary time-difference calculation. No travel times are recalibrated. The buffer must also finish before recording
+the endpoint; Stop or failure during that extra time leaves it unfinished.
+
+All seats endpoints use each seat's full time across released batches. Small
+remaining endpoint top-ups round up to the 0.1-second minimum. Stop, cancellation,
+disconnection or failed writes/releases leave unfinished seats unknown; no false
+endpoint is recorded. Completed earlier seats retain their reference after an
+explicit Stop; transport failures keep the existing sofa-wide invalidation rule.
+
+This is a timed assumption, not end-stop feedback. It cannot prove travel-time
+calibration remains accurate or detect later remote/app movement. If outside
+movement occurred, use full Open/Close before another intermediate target, or
+manually establish the true closed reference. Remote / app used remains optional
+for explicitly invalidating an untracked estimate.
+
+ALL SEATS COVER — PREPARED FOR OFFLINE REVIEW
+Once every seat has opening/closing calibration, a native All seats cover appears.
+Existing saved calibration is reused. It has Open (all to 100%), Close (all to 0%),
+Stop and a shared position slider. Use a normal HA Tile with Cover position and
+Cover open/close features. A standard HA cover group is not required.
+
+A slider target of 50% applies to each seat using its own saved percentage and
+opening/closing time. The All seats displayed percentage is their mean; it is
+not proof that every seat is at that percentage. Recalibration updates the same
+entity and its next movement's rates. Seat mapping/reversal remain in effect.
+
+Same-direction seats start together, then fully release when the shortest move
+finishes; remaining seats resume in another batch. This causes brief pauses,
+including the normal 800 ms release tail. Opposite directions run separately,
+closing first and then opening. No new independent-stop or held-mask-change
+semantics are assumed. Tiny intermediate remainders are left estimated; endpoint
+top-ups round up to the 0.1-second minimum;
+there is no automatic reverse correction after timing overshoot.
+
+The command connects on demand and requires Jog. Intermediate targets require
+known estimates for all seats; 0%/100% endpoints require calibration only. It
+reserves the sofa through every stage. Stop/Disconnect prevents later stages.
+Failed releases, position invalidation and link/mode changes abort the remaining
+plan without reconnect-and-retry. Offline Stop or an unchanged intermediate target does not connect.
+Endpoint requests always perform the full calibrated stroke. Startup, entity creation and preparing this build do not move seats.
+
+OFFLINE TESTING
+In the prepared Python/HA development environment:
+  python -m pytest -q tests/test_all_seats.py
+  node --test tests/frontend.test.cjs
+The source ZIP includes all tests. BLE is fake and Internet sockets are disabled.
+The group-specific suite has 35 cases. See README and VALIDATION for assumptions,
+packet masks, timing example and limits. No deployment or live movement testing
+has been performed.
+
+COMPACT CARD
+Operation mode, Calibration & position setup, and Seat mapping start collapsed.
+Expand Calibration & position setup, then a seat, for its guide/times/reference.
+Successful calibration closes setup again. The active guide remains visible.
+The card inherits the global HA card styling and theme colors.
+If using native cover tiles, disable Show estimated position sliders in the
+card editor to hide the custom sliders and save more space.
+
+NATIVE COVER SLIDERS
+Each seat with both calibration times gets one native cover automatically.
+Existing saved calibrations are reused. Add a Tile card for that seat's cover,
+then add the Cover position feature (and Cover open/close for endpoint/Stop
+buttons). Choose the actual cover from the entity picker; no IDs are assumed.
+0% = closed/retracted; 100% = open/extended.
+https://www.home-assistant.io/dashboards/features/
+
+Calibrated covers remain available while disconnected. Use a cover slider or
+Open/Close button: HA connects when needed, verifies identity and Jog mode, then
+moves. A ready link is reused. No separate Connect or position-confirmation step
+is needed for normal cover use. Setup/restart itself sends no sofa commands.
+
+Saved percentages resume automatically after restart/reload or idle disconnect.
+This assumes the seats have not moved outside HA; their saved percentage is
+retained, not reset to 0%. Report Remote / app used after untracked movement.
+Failed moves, missing references and manual time edits leave position unknown.
+A full Open/Close run can restore its assumed endpoint; intermediate targets
+remain blocked until a reference is restored. Covers never silently select Jog or invent position.
+
+Connect and movement form one reserved request. Stop or Disconnect during setup
+cancels the pending move. Other targets while busy are rejected rather than
+saved as a delayed queue. Offline Stop or an unchanged intermediate target does not connect.
+0%/100% requests always run. Stop remains global to the shared Jog command. Percentages update after
+cleanup and remain software estimates.
+
+RECALIBRATION UPDATES THE SAME COVER
+Both manual edits and guided calibration update the cover's shared timing data;
+its ID stays the same. Manual edits require a new closed reference. A successful
+Jog guide saves the reference too, so the cover is ready again. A One-touch guide
+updates times but covers/sliders remain Jog-only. No duplicate covers are created.
+
+ONE CONNECT CONTROL
+Connect reads identity/mode and makes the controls ready, without moving the
+sofa or changing mode. Disconnect closes the connection. The device's Connection
+switch does the same. Refresh status is retained only as a diagnostic action.
+
+JOG: PRESS AND HOLD ON THE CUSTOM CARD
+Choose seats, Connect, select Jog while stationary, and hold Extend/Retract.
+Lift to release. Mouse, touch, Space and Enter are supported. HA's individual
+button entities only send taps; they are now labelled (tap). They cannot detect
+when you lift your finger, so use the custom card for continuous Jog movement.
+A hold has a 30-second cap. Missing renewals expire its software lease after
+1 second plus write/release cleanup. Physical stopping latency is unverified.
+
+MODE AND CLOSED CONFIRMATION
+Mode remains visible while connected. Select Jog or One-touch while stationary;
+no disconnect/reconnect is required. An explicit change writes once and verifies
+readback; verification failure disconnects. Commands/holds/guides block changes.
+
+Confirm fully closed and Save times now work while connected and idle. Confirm
+only when the seat is physically fully closed. These actions are local and send
+no sofa command. Finish an active command or calibration guide first.
+
+GUIDED CALIBRATION — JOG OR ONE-TOUCH
+When ready for physical testing, start stationary, Connect and select the mode.
+Expand Calibration & position setup > the seat > Guided calibration:
+1. Close this seat > Fully closed, or choose Already fully closed.
+2. Start opening > tap Fully open when the endpoint is reached.
+3. Start closing > tap Fully closed at the endpoint.
+4. Review both times > Save calibration.
+Opening the guide sends no movement. Each Start is explicit; no next movement
+starts automatically. Save records both times and the closed reference, keeps
+the connection ready and leaves mode unchanged. Repeat for every seat.
+
+In One-touch, each Start sends one native press. Endpoint taps only record
+elapsed time; they send no interrupt. Avoid other buttons during measurement.
+Cancel recording, timeout, closing the page or Disconnect do not guarantee a
+One-touch stop. Any direction/seat button can interrupt global moving travel;
+an idle press can start travel. The guide sends no automatic interrupt press.
+Sliders remain Jog-only. After One-touch calibration, keep the seat closed,
+select Jog and confirm fully closed again. Recorded times remain saved.
+
+ESTIMATED POSITIONS — JOG ONLY
+Enter separately measured opening and closing times (1–60 seconds) manually,
+or record them with the guide. No default travel times or homing are assumed.
+Confirm fully closed, then release a seat's slider at a target to request a
+timed move. Stop can interrupt it. Closing the card does not cancel an already
+submitted slider move. Percentages are software estimates and can drift.
+
+Restart/reload/idle disconnect now keep the saved estimate automatically.
+Remote / app used invalidates estimates after outside movement. Unknown values require a new reference. Reversal changes
+clear travel-time calibration; seat mapping preserves original section IDs.
+
+MAP SECTIONS AND CHOOSE SEATS
+Stop, Disconnect, then expand Seat mapping on the card. As an HA administrator set:
+  Left = Section 3; Middle = Section 1; Right = Section 2.
+Save seat mapping reloads only this entry and updates all physical labels, including
+covers, without changing original section IDs or their calibration. Connect again
+when ready. These settings also remain available in the integration Configure menu.
+Check any combination of seats on the card, then use the shared controls.
+Selection sends no commands. Group holds freeze selection through release.
+
+OFFLINE REVIEW AND LIMITS
+471 Python/HA tests and 83 simulated card tests pass. Real BLE connections fail
+in tests and Internet sockets are disabled. Tests cover card file routes and
+resource registration; no live browser/HA or physical test is claimed.
+The source ZIP includes tests and an in-memory UI fixture.
+No deployment, live sofa connection, setting write or motor command was sent
+while preparing this build. See README.md and VALIDATION.txt for details.

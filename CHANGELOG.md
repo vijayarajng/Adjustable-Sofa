@@ -1,0 +1,221 @@
+# Changelog
+
+## 0.11.0
+
+Add separate 0–10 s opening/closing endpoint buffers per original controller
+section, defaulting to zero. Apply them only to full 100%/0% targets, including
+coordinated All seats runs. Require completion of the buffer and normal settled
+release before recording an endpoint. Keep intermediate rates, manual gestures
+and guided calibration timing unchanged.
+
+Expose extra time inside the collapsed per-seat card setup, through configuration
+Number entities, and an atomic permission-checked local action. Save while idle
+without connecting, sending motor/settings commands, or invalidating calibration/
+position. Persist through restart/remapping; preserve through recalibration.
+Missing/corrupt saved buffers fall back to zero without losing calibration.
+
+Keep measured times bounded to 60 s and extra time to 10 s (planned endpoint up
+to 70 s plus cleanup/minimum rounding). Add 38 buffer-specific Python/HA cases
+and 7 simulated card cases for validation, storage/migration, permissions, new
+native numbers, per-direction/group timing and dirty/disabled configuration UI.
+
+## 0.10.0
+
+Make per-seat and All seats 0%/100% targets full calibrated closing/opening runs,
+including repeated requests at the displayed endpoint and unknown starting
+positions. Open/Close buttons use the same path. Keep intermediate targets
+position-based and reject unknown references there.
+
+Mark selected endpoint runs unknown when their first hold starts. Re-anchor to
+an assumed endpoint only after the full calibrated held time and successful,
+uninterrupted release cleanup. Fence generations/epoch and leave incomplete
+runs unknown on Stop, disconnect, cancellation or failures. Group endpoint
+batches accumulate each seat's own full time; round tiny remaining holds up to
+the existing minimum. Preserve completed earlier seats and do not auto-retry.
+
+Keep calibration times, mapping, reversal, IDs and codec/transport unchanged.
+These timed runs restore position references; they do not measure end stops,
+validate/re-measure calibration, or detect later external remote/app movement.
+Add 26 endpoint-specific offline cases and update endpoint/no-op expectations.
+
+## 0.9.0
+
+Add an All seats native cover once every seat of a multi-seat sofa is calibrated.
+Expose Open/Close/Stop and Set position; report the mean of known estimates and
+retain individual positions in attributes. Use the original section IDs and each
+seat's live opening/closing calibration, with connection on demand and stable IDs.
+
+Plan constant-mask Jog batches with a full release between stages. Start seats
+moving the same direction together, retire the shortest participant, then replan
+remaining seats from actual elapsed-time estimates. Run mixed directions in
+separate closing/opening phases. Skip sub-0.1-second remainders without faking
+target arrival or reversing overshoot. Bound stages by calibration and seat count.
+
+Reserve the sofa across the entire plan. Fence every stage and held frame by
+captured estimate generations/epoch and reuse the original link. Stop, disconnect,
+cancellation, invalidation, changed mode or a failed write/release prevents further
+stages; do not reconnect-and-retry. Keep grouped busy state visible through release
+boundaries. No protocol encoding or transport changes, deployment or live commands.
+
+Add 35 offline planner/HA cases for 1–4 seats, distinct direction times, mixed
+positions/directions, mean-equals-target behavior, recalibration, reversal, entity
+lifecycle, release completion, Stop/setup cancellation and stage-boundary failures.
+
+## 0.8.0
+
+Resume trusted saved percentages after restart/reload and idle disconnect,
+including older unconfirmed records. Assume the sofa remained unchanged rather
+than asking for routine confirmation; never replace the saved percentage with
+zero. Keep genuinely unknown/uncalibrated positions unknown.
+
+Keep calibrated covers available without a live link. A native cover target
+reserves one operation for connection, verified SF identity/fresh Jog mode and
+timed positioning. Reuse a ready link, never auto-change mode, and reject other
+targets while busy. Stop/Disconnect during setup fence the pending move; offline
+Stop and already-at-target requests do not connect. Preserve references, original
+section mapping, calibration and entity IDs. Failed movement invalidates position
+and is never retried automatically.
+
+Retain manual Connect for grouped/tap/hold/card controls. Add offline regressions
+for nonzero saved estimates, legacy migration, idle radio disconnect, lazy native
+cover services, connect failures, cancellation/Stop/Disconnect/invalidation
+before a motor frame, and refusal to reconnect after a failed move.
+
+## 0.7.0
+
+Compact the everyday card; collapse operation mode, calibration/reference setup
+and seat mapping by default. Keep active guides visible, close setup on Save,
+and preserve the One-touch cancellation warning. Offer a visual-editor option
+to hide custom sliders when native cover tiles are preferred. Inherit HA card
+surface/radius/shadow and use theme variables for native input/button colors.
+
+Create a native cover once both travel times exist. Share the existing Jog
+position engine, trust rules and live calibration data; preserve cover identity
+on recalibration and remapping. Advertise Open/Close/Set position/Stop, estimated
+state and global Stop scope. Keep Stop usable during an active Jog command.
+No automatic connection, mode change, calibration movement or One-touch cover
+positioning is introduced.
+
+Add mapping selectors directly to the card via HA's administrator-only options
+flow. Require a disconnected, idle sofa and a complete one-to-one map. Update
+all physical names in left-to-right order while preserving original sections,
+entity IDs, reversal and per-section calibration. Add offline regressions for
+manual/Jog/One-touch recalibration, cover reload/identity/names/services, mapping
+validation, collapsed state and theme-variable use.
+
+## 0.6.0
+
+Replace the card's Read status/Enable controls sequence with Connect/Disconnect.
+Connection verifies identity/mode and makes controls ready without motor writes.
+Keep legacy IDs and diagnostic read actions, label device buttons as taps, and
+retain genuine pointer/touch/keyboard holds in the custom card.
+
+Keep the mode selector available while connected and preserve the last confirmed
+mode during fresh mode checks. Fresh readback still gates every movement. Allow
+explicit mode changes while connected and idle, retaining readiness only after
+verified readback. Allow local calibration/reference confirmation while idle,
+including connected sessions; block it during commands/guides. Guide Save keeps
+the connection ready and fences old gestures without issuing motor commands.
+
+Register the card through both the frontend module hook and a durable Lovelace
+resource. Use content-versioned asset paths, retain a no-cache manual alias,
+update only owned resources, and expose loader status in diagnostics. Add offline
+HTTP-router/resource tests and a manual resource/card setup fallback.
+
+## 0.5.0
+
+Add a captured-mode One-touch calibration path alongside the existing Jog guide.
+Each Start sends one native direction pulse with a fresh mode-1 read. Endpoint
+taps record time without cancelling or replacing the pulse; wait for the
+existing cleanup before accepting the measurement. Save sends no motor action
+or mode write. Preserve mapping, reversal, storage keys and manual calibration.
+
+Retain connection ownership, phase/epoch/generation fences and recording
+expiration. One-touch cancellation/timeout/disconnection ends recording without
+a synthetic interrupt or restart pulse. Display the continuing-travel limitation
+before movement and after cancellation. Keep sliders and bounded positioning
+strictly Jog-only in both backend and frontend.
+
+## 0.4.0
+
+Add a per-seat guided calibration panel: optional initial closing, explicit
+opening/closing starts and endpoint taps, review, then atomic replacement of
+travel times and a fully-closed reference. Saving disarms controls and sends no
+extra movement. Keep original controller IDs, saved mapping and direction logic.
+
+Own each guide by its authenticated WebSocket connection and token. A 1-second
+renewable lease, 60-second moving-phase cap, 10-minute session cap, phase/revision
+fences and original-link/epoch checks reject expired or delayed steps. Other
+movement/calibration entry points are blocked while the guide owns the sofa.
+
+Cancellation, browser closure/blur/hidden page, permission loss, Stop, disabled
+controls, unload, invalidation and failed release discard draft measurements.
+Previous times stay intact until Save. Record time from first held submission
+to the endpoint tap received by HA; validate only after release settles.
+
+Treat a normal bounded-frame deadline as an interruption rather than a transport
+failure, so a late refresh cannot disarm subsequent one-touch presses.
+
+## 0.3.0
+
+Add one Jog-only estimated-position slider per seat, separate full opening and
+closing time calibration, fully-closed reference buttons and explicit restored
+estimate confirmation. Calibration/reference changes are local, with controls
+off. Persist calibration and last estimates in HA storage by original section.
+
+Track actual software-held intervals for manual taps, group moves and renewable
+holds; exclude read/setup and release tail time. Failed movement/release or
+reported external use invalidates estimates. Generation checks prevent stale
+results from restoring trust. Sliders reject concurrent targets and remain
+blocked in One-touch mode. Stop stays available during timed slider actions.
+
+Position plans are bounded by 1–60-second calibration; existing timed move and
+hold caps are unchanged. No automatic movement calibration or hardware position
+command is introduced. Preserve seat mapping, IDs and saved direction reversal.
+
+## 0.2.2
+
+Add an integration options form for a complete one-to-one physical seat mapping.
+Cards show seats left to right, and individual movement buttons use physical
+names. Keep protocol section IDs, existing entity IDs and automations unchanged.
+Preserve saved direction reversal when mapping changes.
+
+Mapping changes require controls off, reload only this sofa, and need no BLE
+connection or settings write. Unconfigured sofas retain numbered labels. Cards
+clear selection when the layout changes.
+
+## 0.2.1
+
+Add seat checkboxes, All seats/Clear, and shared Extend/Retract controls. Send
+selected seats together in one native mask for jog holds, taps, and one-touch
+presses. Freeze the selected group through hold release. Selection alone sends
+no command, and empty selection disables movement.
+
+Accept seat lists in existing move/press actions and hold preparation while
+preserving single/all calls, entity IDs, direction reversal and global one-touch
+interruption. Reject empty, duplicate, mixed-All or unavailable groups.
+
+## 0.2.0
+
+Add an auto-loaded card with real jog press/release and mouse/touch/keyboard
+cleanup. One-use, browser-owned tokens, 1-second leases and a 30-second cap
+prevent stale holds from restarting. Preserve existing entries and reversal.
+
+Support native one-touch presses based on the user's confirmed global
+interruption behavior, including another seat's button. No per-seat running
+inference or automatic second press. Neutral Stop, timed moves and held leases
+stay jog-only.
+
+Add a Jog/One-touch selector/action: explicitly write register 0x77 once with
+controls disabled and verify readback. No automatic mode change at startup.
+Enforce device-control permissions for actions and browser hold requests.
+
+## 0.1.1
+
+Saved Reverse directions corrects the user's inverted physical mapping.
+Changing it disarms controls and waits for release; no direction-register write.
+
+## 0.1.0
+
+Independent GS standard-SF integration with read-only status, opt-in jog taps,
+connection/mode sensors, neutral Stop and HA Bluetooth routing.

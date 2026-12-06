@@ -1,0 +1,40 @@
+Adjustable Sofa 0.11.0 is an independent local integration.
+
+The GS protocol codec and source vectors are carried forward from the local
+GS prototype written during this conversation, based on static WeChat package
+inspection and read-only GATT discovery. No extracted app code is executed.
+
+The cancellation-settling pattern is adapted from ha-adjustable-bed's
+beds/cancellation.py (base commit 70cad03ce851e886890be63b3e339bbc7be800ce),
+Copyright (c) 2026 kristofferR, MIT. The MIT notice is retained in LICENSE.
+No Adjustable Bed modules, frontend, configuration entries or runtime services
+are required or included. The sole reference to that domain in production code
+is a read-only address collision check; it never modifies the other integration.
+
+This package is prepared for local review and offline testing. It is not a
+formal clean-room audit, published release, endorsement or upstream contribution.
+
+
+The 0.11.0 dashboard card is original integration code with no third-party
+frontend libraries or extracted companion-app JavaScript. One-touch behavior
+is based on the user’s confirmed original-control observations. Mode writing
+uses the statically verified setting register with read-after-write verification.
+
+Travel-time position estimation uses original integration code and the standard
+linear elapsed-time/full-travel calculation. The reviewed Adjustable Bed
+estimator informed behavior (separate direction times, references and trust),
+but no Adjustable Bed module is imported or required. All GS bytes still use
+the existing statically verified Jog state/release protocol.
+
+The 0.11.0 guide is original integration code. The reviewed Adjustable Bed flow
+informed its user-facing sequence, while GS movement stays on the existing
+leased Jog sender. No Adjustable Bed modules or extracted app code are executed.
+
+The 0.11.0 One-touch guide uses the existing native button-pulse sender and the
+user-reported global interruption semantics. Endpoint taps only record elapsed
+time. No motor-state feedback, guaranteed One-touch stop or native target
+position command is inferred. Physical calibration has not been performed.
+
+The 0.11.0 dashboard loading path follows the reviewed MIT-licensed Adjustable
+Bed frontend lifecycle/resource registration approach. The MIT notice remains
+in LICENSE. No Adjustable Bed modules are imported or modified.

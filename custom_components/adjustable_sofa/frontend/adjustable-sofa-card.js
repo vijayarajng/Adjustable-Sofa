@@ -1,0 +1,779 @@
+/* Adjustable Sofa 0.11.0. No libraries or extracted companion-app code. */
+(() => {
+  class HoldGesture {
+    constructor(request, options = {}) {
+      this.request = request;
+      this.onChange = options.onChange || (() => {});
+      this.onError = options.onError || (() => {});
+      this.setInterval = options.setInterval || ((fn, ms) => globalThis.setInterval(fn, ms));
+      this.clearInterval = options.clearInterval || ((id) => globalThis.clearInterval(id));
+      this.active = null;
+    }
+    async begin(section, direction) {
+      if (this.active) return false;
+      const intent = { token: null, ended: false, timer: null, sequence: 0, renewing: false };
+      this.active = intent;
+      this.onChange();
+      try {
+        const result = await this.request("prepare", { section, direction });
+        intent.token = result.token;
+        if (this.active !== intent || intent.ended) {
+          await this._release(intent);
+          return false;
+        }
+        await this.request("start", { token: intent.token });
+        if (this.active !== intent || intent.ended) {
+          await this._release(intent);
+          return false;
+        }
+        intent.timer = this.setInterval(() => this._renew(intent), 250);
+        this._renew(intent);
+        return true;
+      } catch (error) {
+        if (!intent.ended) this.onError(error);
+        if (this.active === intent) await this.end();
+        return false;
+      }
+    }
+    async _renew(intent) {
+      if (this.active !== intent || intent.ended || intent.renewing) return;
+      intent.renewing = true;
+      try {
+        await this.request("renew", { token: intent.token, sequence: ++intent.sequence });
+      } catch (error) {
+        if (this.active === intent && !intent.ended) {
+          this.onError(error);
+          await this.end();
+        }
+      } finally {
+        intent.renewing = false;
+      }
+    }
+    async _release(intent) {
+      if (intent.token) {
+        try { await this.request("release", { token: intent.token }); }
+        catch (_) { /* Server lease and connection-close cleanup remain authoritative. */ }
+      }
+    }
+    async end() {
+      const intent = this.active;
+      if (!intent) return;
+      this.active = null;
+      intent.ended = true;
+      if (intent.timer !== null) this.clearInterval(intent.timer);
+      this.onChange();
+      await this._release(intent);
+    }
+  }
+  globalThis.AdjustableSofaHoldGesture = HoldGesture;
+
+  class CalibrationGuide {
+    constructor(request, options = {}) {
+      this.request = request;
+      this.onChange = options.onChange || (() => {});
+      this.onError = options.onError || (() => {});
+      this.setInterval = options.setInterval || ((fn, ms) => globalThis.setInterval(fn, ms));
+      this.clearInterval = options.clearInterval || ((id) => globalThis.clearInterval(id));
+      this.active = null;
+      this.lastStatus = null;
+    }
+    _accept(intent, result) {
+      if (this.active !== intent) return;
+      if (!intent.status || result.revision >= intent.status.revision) intent.status = result;
+      this.onChange();
+    }
+    async begin(section) {
+      if (this.active) return;
+      const intent = { section, token: null, status: null, pending: true, sequence: 0, timer: null, renewing: false, finishing: false };
+      this.active = intent; this.lastStatus = null; this.onChange();
+      try {
+        const result = await this.request("begin", { section });
+        intent.token = result.token;
+        if (this.active !== intent) { await this._release(intent); return; }
+        this._accept(intent, result);
+        intent.timer = this.setInterval(() => this._renew(intent), 250);
+        void this._renew(intent);
+      } catch (error) {
+        if (this.active === intent) { this.onError(error); await this.cancel(); }
+      } finally {
+        intent.pending = false; this.onChange();
+      }
+    }
+    async _renew(intent) {
+      if (this.active !== intent || intent.renewing || intent.finishing) return;
+      intent.renewing = true;
+      try {
+        this._accept(intent, await this.request("renew", { token: intent.token, sequence: ++intent.sequence }));
+      } catch (error) {
+        if (this.active === intent && !intent.finishing) { this.onError(error); await this.cancel(); }
+      } finally { intent.renewing = false; }
+    }
+    async action(action) {
+      const intent = this.active;
+      if (!intent?.status || intent.pending) return;
+      intent.pending = true;
+      if (action === "save") {
+        intent.finishing = true;
+        if (intent.timer !== null) this.clearInterval(intent.timer);
+        intent.timer = null;
+      }
+      this.onChange();
+      try {
+        const result = await this.request(action, { token: intent.token, phase: intent.status.stage });
+        if (this.active !== intent) return;
+        if (action === "save") {
+          this.lastStatus = result; this.active = null;
+        } else this._accept(intent, result);
+      } catch (error) {
+        if (this.active === intent) { this.onError(error); await this.cancel(); }
+      } finally { intent.pending = false; this.onChange(); }
+    }
+    async _release(intent) {
+      if (!intent.token) return;
+      try { await this.request("cancel", { token: intent.token }); }
+      catch (_) { /* The server lease and connection-close handler remain authoritative. */ }
+    }
+    async cancel() {
+      const intent = this.active;
+      this.active = null;
+      this.lastStatus = intent?.status?.mode === "one_touch"
+        ? { ...intent.status, stage: "cancelled", revision: intent.status.revision + 1, can_reach: false } : null;
+      if (intent?.timer !== null && intent?.timer !== undefined) this.clearInterval(intent.timer);
+      this.onChange();
+      if (intent) await this._release(intent);
+    }
+  }
+  globalThis.AdjustableSofaCalibrationGuide = CalibrationGuide;
+
+  class SofaCard extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._config = {};
+      this._registry = null;
+      this._resolving = false;
+      this._rowsCount = -1;
+      this._layoutKey = "";
+      this._selected = new Set();
+      this._pending = false;
+      this._stopping = false;
+      this._error = "";
+      this._gesture = new HoldGesture((action, data) => this._holdRequest(action, data), {
+        onChange: () => this._update(),
+        onError: (error) => { this._error = error.message || String(error); this._update(); },
+      });
+      this._guide = new CalibrationGuide((action, data) => this._calibrationRequest(action, data), {
+        onChange: () => this._update(),
+        onError: (error) => { this._error = error.message || String(error); this._update(); },
+      });
+      this._end = () => {
+        this._pointerId = null;
+        this._key = null;
+        void this._gesture.end();
+        if (this._guide.active) void this._guide.cancel();
+      };
+      this._pointerEnd = (event) => {
+        if (event.pointerId === this._pointerId) this._end();
+      };
+      this._keyEnd = (event) => {
+        if (event.key === this._key) this._end();
+        if (event.key === "Escape") this._end();
+      };
+      this._hidden = () => { if (document.hidden) this._end(); };
+      this.shadowRoot.innerHTML = [
+        "<style>",
+        ":host{display:block;color:var(--primary-text-color);font-family:var(--ha-font-family-body,var(--primary-font-family,inherit))}ha-card{display:block;padding:16px}",
+        "h2{font:inherit;font-size:18px;font-weight:500;margin:0 0 8px}",
+        ".tools{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.tools button{font-size:14px}",
+        "button,select{border:1px solid var(--outline-color,var(--divider-color));border-radius:var(--ha-border-radius-md,8px);",
+        "background:var(--input-fill-color,var(--secondary-background-color));color:var(--primary-text-color);padding:8px 10px;font:inherit}",
+        "button{cursor:pointer;min-height:44px}button:disabled,select:disabled{opacity:.45;cursor:default}",
+        ".seats{display:flex;gap:6px;flex-wrap:wrap;border:0;padding:0;margin:8px 0}.seats legend{padding:0;margin-bottom:4px;font-size:14px}.seats label{display:flex;align-items:center;gap:6px;min-height:44px;padding:0 8px;border:1px solid var(--divider-color);border-radius:8px;cursor:pointer}.seats input{width:18px;height:18px;accent-color:var(--primary-color)}",
+        ".position-seat{border-top:1px solid var(--divider-color);margin-top:8px;padding-top:8px}.position-seat h3{font:inherit;font-size:14px;font-weight:500;margin:0}.position-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.position-heading p{margin:0;color:var(--secondary-text-color);font-size:13px}.position-seat input[type=range]{width:100%;min-height:36px;accent-color:var(--primary-color)}",
+        ".calibration{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:8px 0}.calibration label{font-size:13px;display:grid;gap:4px}.calibration input{width:100px;padding:8px;font:inherit;color:var(--primary-text-color);background:var(--input-fill-color,var(--secondary-background-color));border:1px solid var(--divider-color);border-radius:6px}",
+        ".settings{border-top:1px solid var(--divider-color);margin-top:8px}.settings summary{cursor:pointer;min-height:44px;align-content:center;font-size:14px}.settings summary span{color:var(--secondary-text-color)}.settings details{padding-left:8px}.mode{display:flex;align-items:center;gap:8px;font-size:14px;padding-bottom:8px}",
+        ".selection-tools{display:flex;gap:8px}.selection-tools button{font-size:13px;min-height:36px;padding:4px 10px}",
+        ".row{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center;margin:8px 0}.row>span{display:none}",
+        ".row button{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}",
+        ".row button:active,.row button.held{background:var(--primary-color);color:var(--text-primary-color)}",
+        "button.stop{color:var(--error-color)}p{margin:6px 0;font-size:13px;line-height:1.4;color:var(--secondary-text-color)}p:empty{display:none}",
+        ".error{color:var(--error-color)}#selection{font-size:12px}",
+        "@media(max-width:360px){ha-card{padding:12px}.position-heading{flex-wrap:wrap;gap:2px}.row{gap:5px}}",
+        "</style><ha-card><h2>Adjustable Sofa</h2>",
+        "<div class='tools'><button id='enable'>Connect</button><button id='stop' class='stop'>Stop</button></div>",
+        "<fieldset class='seats'><legend>Choose seats</legend><div id='seats' class='seats'></div></fieldset>",
+        "<div class='selection-tools'><button id='all-seats'>All seats</button><button id='clear-seats'>Clear</button></div>",
+        "<p id='selection' role='status' aria-live='polite'></p><div id='rows'></div><p id='help'></p>",
+        "<div id='calibration-guide' class='position-seat'><h3 id='guide-title'></h3><p id='guide-instructions'></p><p id='guide-status' role='status' aria-live='polite'></p><div class='tools'><button id='guide-next'></button><button id='guide-closed'>Already fully closed</button><button id='guide-cancel'>Cancel calibration</button></div></div><div id='positions'></div>",
+        "<details id='mode-settings' class='settings'><summary>Operation mode <span id='mode-summary'></span></summary><div class='mode'><label for='mode'>Mode</label>",
+        "<select id='mode' aria-label='Operation mode'><option value=''>Connect to read mode</option>",
+        "<option value='jog'>Jog</option><option value='one_touch'>One-touch</option></select></div></details>",
+        "<details id='calibration-settings' class='settings'><summary>Calibration &amp; position setup</summary><div id='calibration-forms'></div><div class='tools'><button id='confirm-positions'>Confirm estimates unchanged</button><button id='invalidate-positions'>Remote / app used</button></div><p id='position-help'>Positions use travel-time estimates and assume saved positions stay unchanged while disconnected. Native covers connect automatically when needed. A full native cover Open/Close run restores an estimated 100%/0%; intermediate targets need a known estimate. Extra time applies only to full 0%/100% runs, not calibration or intermediate targets. Sliders remain Jog-only. One-touch endpoint taps only record time; cancelling does not stop travel.</p></details><details id='mapping-settings' class='settings'><summary>Seat mapping</summary><p>Assign each section once using your preferred physical seat labels. Stop the sofa and Disconnect before saving. Labels and covers update together; calibration stays with its original section.</p><div id='mapping-form' class='calibration'></div><button id='mapping-save'>Save seat mapping</button><p id='mapping-status' role='status' aria-live='polite'></p></details><p id='error' class='error' role='status' aria-live='polite'></p>",
+        "</ha-card>",
+      ].join("");
+      this.shadowRoot.getElementById("mode-settings").open = false;
+      this.shadowRoot.getElementById("calibration-settings").open = false;
+      this.shadowRoot.getElementById("mapping-settings").open = false;
+      this.shadowRoot.getElementById("mapping-save").onclick = () => this._saveMapping();
+      this.shadowRoot.getElementById("all-seats").onclick = () => {
+        if (this._selectionBusy()) return;
+        this._selected = new Set(Array.from({ length: this._rowsCount }, (_, i) => String(i + 1)));
+        this._update();
+      };
+      this.shadowRoot.getElementById("clear-seats").onclick = () => {
+        if (this._selectionBusy()) return;
+        this._selected.clear();
+        this._update();
+      };
+      this.shadowRoot.getElementById("guide-next").onclick = () => {
+        const phase = this._guide.active?.status?.stage;
+        if (["ready_home", "ready_open", "ready_close"].includes(phase)) return this._guide.action("start");
+        if (["homing", "opening", "closing"].includes(phase)) return this._guide.action("reached");
+        if (phase === "review") return this._guide.action("save");
+      };
+      this.shadowRoot.getElementById("guide-closed").onclick = () => this._guide.action("confirm_closed");
+      this.shadowRoot.getElementById("guide-cancel").onclick = () => this._guide.cancel();
+      this.shadowRoot.getElementById("enable").onclick = () => this._toggleControls();
+      this.shadowRoot.getElementById("stop").onclick = () => this._stopMotion();
+      this.shadowRoot.getElementById("confirm-positions").onclick = () => this._perform("confirm_positions", {});
+      this.shadowRoot.getElementById("invalidate-positions").onclick = () => this._perform("invalidate_positions", {});
+      this.shadowRoot.getElementById("mode").onchange = (event) => {
+        if (event.target.value) void this._perform("set_operation_mode", { mode: event.target.value });
+      };
+    }
+    static getConfigElement() { return document.createElement("adjustable-sofa-card-editor"); }
+    static getStubConfig() { return { device_id: "", name: "Adjustable Sofa" }; }
+    getCardSize() { return 5 + (this._config.show_positions === false ? 0 : Math.max(0, this._rowsCount)); }
+    getGridOptions() { return { columns: 12, rows: "auto" }; }
+    setConfig(config) {
+      this._end();
+      this._config = { ...config };
+      this._registry = null;
+      this._motionEntity = null;
+      this._modeEntity = null;
+      this._rowsCount = -1;
+      this._layoutKey = "";
+      this._selected = new Set();
+      this._update();
+      void this._resolveEntities();
+    }
+    set hass(hass) {
+      if (this._hass && this._hass.connection !== hass.connection) this._end();
+      this._hass = hass;
+      if (hass.connected === false || hass.connection?.connected === false) this._end();
+      this._findEntities();
+      this._update();
+      void this._resolveEntities();
+    }
+    connectedCallback() {
+      window.addEventListener("pointerup", this._pointerEnd);
+      window.addEventListener("pointercancel", this._pointerEnd);
+      window.addEventListener("keyup", this._keyEnd);
+      window.addEventListener("blur", this._end);
+      window.addEventListener("pagehide", this._end);
+      window.addEventListener("offline", this._end);
+      document.addEventListener("visibilitychange", this._hidden);
+    }
+    disconnectedCallback() {
+      this._end();
+      window.removeEventListener("pointerup", this._pointerEnd);
+      window.removeEventListener("pointercancel", this._pointerEnd);
+      window.removeEventListener("keyup", this._keyEnd);
+      window.removeEventListener("blur", this._end);
+      window.removeEventListener("pagehide", this._end);
+      window.removeEventListener("offline", this._end);
+      document.removeEventListener("visibilitychange", this._hidden);
+    }
+    async _resolveEntities() {
+      if (!this._hass || !this._config.device_id || this._registry || this._resolving) return;
+      this._resolving = true;
+      const device = this._config.device_id;
+      try {
+        const entries = await this._hass.callWS({ type: "adjustable_sofa/hold", device_id: device, action: "info" });
+        if (this._config.device_id !== device) return;
+        this._registry = entries;
+        this._findEntities();
+      } catch (error) {
+        this._error = error.message || "Could not load the sofa. Check the selected device.";
+      } finally {
+        this._resolving = false;
+        this._update();
+        if (this._config.device_id !== device) void this._resolveEntities();
+      }
+    }
+    _findEntities() {
+      if (!this._registry || !this._hass) return;
+      this._motionEntity = this._registry.motion_entity;
+      this._modeEntity = this._registry.mode_entity;
+    }
+    _state() { return this._hass?.states[this._motionEntity]; }
+    _mode() { return this._state()?.attributes.operation_mode; }
+    _ready() {
+      return this._state()?.state === "on" && ["jog", "one_touch"].includes(this._mode());
+    }
+    _selection() { return [...this._selected].sort(); }
+    _selectionBusy() {
+      return this._stopping || this._pending || !!this._gesture.active || !!this._guide.active || !!this._state()?.attributes.calibration_active || !!this._state()?.attributes.hold_active || !!this._state()?.attributes.motion_busy;
+    }
+    _canMove() { return this._ready() && this._selected.size > 0 && !this._selectionBusy(); }
+    _seatLayout(count) {
+      const layout = this._state()?.attributes.seat_layout;
+      const expected = Array.from({ length: count }, (_, i) => String(i + 1));
+      if (Array.isArray(layout) && layout.length === count &&
+          layout.every((seat) => seat && typeof seat.section === "string" &&
+            expected.includes(seat.section) && typeof seat.name === "string" && seat.name.trim()) &&
+          new Set(layout.map((seat) => seat.section)).size === count) {
+        return layout.map((seat) => ({ section: seat.section, name: seat.name }));
+      }
+      return expected.map((section) => ({ section, name: "Seat " + section }));
+    }
+    _buildRows(count) {
+      const layout = this._seatLayout(count);
+      const key = JSON.stringify(layout);
+      if (key === this._layoutKey) return;
+      this._layoutKey = key;
+      const changedMapping = count === this._rowsCount;
+      this._layout = layout;
+      this._end();
+      this._rowsCount = count;
+      this._selected = changedMapping ? new Set() : new Set(this._selection().filter((seat) => Number(seat) <= count));
+      const seats = this.shadowRoot.getElementById("seats");
+      seats.replaceChildren();
+      this._buildMapping(layout);
+      this._seatInputs = [];
+      for (const { section: seat, name } of layout) {
+        const label = document.createElement("label");
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.setAttribute("aria-label", name);
+        input.title = "Section " + seat;
+        input.onchange = () => {
+          if (!this._selectionBusy()) {
+            if (input.checked) this._selected.add(seat);
+            else this._selected.delete(seat);
+          }
+          this._update();
+        };
+        const text = document.createElement("span");
+        text.textContent = name;
+        label.append(input, text);
+        seats.append(label);
+        this._seatInputs.push({ seat, input, text });
+      }
+      const rows = this.shadowRoot.getElementById("rows");
+      rows.replaceChildren();
+      if (!count) { this._buildPositions([]); return; }
+      const row = document.createElement("div");
+      row.className = "row";
+      const label = document.createElement("span");
+      label.textContent = "Selected seats";
+      row.append(label);
+      for (const direction of ["extend", "retract"]) {
+        const button = document.createElement("button");
+        button.textContent = direction === "extend" ? "Extend" : "Retract";
+        button.setAttribute("aria-label", direction === "extend" ? "Extend selected seats" : "Retract selected seats");
+        button.oncontextmenu = (event) => event.preventDefault();
+        button.onpointerdown = (event) => {
+          if (this._mode() !== "jog") return;
+          if (!this._canMove() || event.button !== 0 || event.isPrimary === false) return;
+          event.preventDefault();
+          this._pointerId = event.pointerId;
+          this._heldButton = button;
+          button.setPointerCapture(event.pointerId);
+          this._error = "";
+          void this._gesture.begin(this._selection(), direction);
+        };
+        button.onlostpointercapture = this._pointerEnd;
+        button.onkeydown = (event) => {
+          if (![" ", "Enter"].includes(event.key)) return;
+          if (event.repeat) { event.preventDefault(); return; }
+          if (this._mode() !== "jog") return;
+          event.preventDefault();
+          if (!this._canMove()) return;
+          this._key = event.key;
+          this._heldButton = button;
+          void this._gesture.begin(this._selection(), direction);
+        };
+        button.onkeyup = (event) => {
+          if (this._mode() === "jog" && [" ", "Enter"].includes(event.key)) event.preventDefault();
+          this._keyEnd(event);
+        };
+        button.onclick = () => {
+          if (this._mode() === "one_touch" && this._canMove()) {
+            void this._perform("press", { section: this._selection(), direction });
+          }
+        };
+        row.append(button);
+      }
+      rows.append(row);
+      this._buildPositions(layout);
+    }
+    _buildMapping(layout) {
+      const positions = {
+        1: [["single", "Seat"]],
+        2: [["left", "Left"], ["right", "Right"]],
+        3: [["left", "Left"], ["middle", "Middle"], ["right", "Right"]],
+        4: [["left", "Left"], ["middle_left", "Middle left"], ["middle_right", "Middle right"], ["right", "Right"]],
+      }[layout.length] || [];
+      const form = this.shadowRoot.getElementById("mapping-form"); form.replaceChildren();
+      this._mappingRows = [];
+      for (const [key, name] of positions) {
+        const label = document.createElement("label"), text = document.createElement("span"), select = document.createElement("select");
+        text.textContent = name;
+        select.setAttribute("aria-label", name + " controller section");
+        for (const [value, caption] of [["", "Choose section"], ...layout.map((_, i) => [String(i + 1), "Section " + (i + 1)])]) {
+          const option = document.createElement("option"); option.value = value; option.textContent = caption; select.append(option);
+        }
+        select.value = layout.find(seat => seat.name === name)?.section || "";
+        select.onchange = () => this._updateMapping();
+        label.append(text, select); form.append(label); this._mappingRows.push({key, select});
+      }
+    }
+    _canMap() {
+      const attributes = this._state()?.attributes || {};
+      return !!this._hass?.user?.is_admin && !!this._registry?.config_entry_id && !!this._state() &&
+        this._state().state === "off" && !["connected", "connecting"].includes(attributes.connection_state) &&
+        !this._selectionBusy() && this._hass.connected !== false && this._hass.connection?.connected !== false;
+    }
+    _mappingValid() {
+      const values = (this._mappingRows || []).map(row => row.select.value);
+      return values.length > 0 && new Set(values).size === values.length &&
+        values.every(value => Array.from({length:values.length}, (_, i) => String(i + 1)).includes(value));
+    }
+    _updateMapping() {
+      const allowed = this._canMap();
+      for (const row of this._mappingRows || []) row.select.disabled = !allowed;
+      this.shadowRoot.getElementById("mapping-save").disabled = !allowed || !this._mappingValid();
+      this.shadowRoot.getElementById("mapping-status").textContent = !this._hass?.user?.is_admin
+        ? "An administrator can save the seat mapping."
+        : this._pending ? "Please wait…" : !allowed ? "Stop the sofa and Disconnect before saving."
+          : !this._mappingValid() ? "Choose a different section for every seat." : "Changes apply to all sofa controls after saving.";
+    }
+    async _saveMapping() {
+      if (!this._canMap() || !this._mappingValid()) return;
+      const device = this._config.device_id, entry = this._registry.config_entry_id;
+      const mapping = Object.fromEntries(this._mappingRows.map(row => [row.key, row.select.value]));
+      this._pending = true; this._error = ""; this._update();
+      try {
+        const flow = await this._hass.callApi("POST", "config/config_entries/options/flow", {handler:entry});
+        if (this._config.device_id !== device) return;
+        if (flow.type !== "form" || !flow.flow_id) throw new Error("Could not open the seat mapping settings.");
+        const result = await this._hass.callApi("POST", "config/config_entries/options/flow/" + flow.flow_id, mapping);
+        if (result.type !== "create_entry") throw new Error(result.errors?.base === "controls_enabled"
+          ? "Stop the sofa and Disconnect before saving the mapping." : "Seat mapping was not saved. Choose each section exactly once and try again.");
+        if (this._config.device_id === device) {
+          this.shadowRoot.getElementById("mapping-settings").open = false;
+        }
+      } catch (error) { if (this._config.device_id === device) this._error = error.message || String(error); }
+      finally { this._pending = false; this._update(); }
+    }
+    _canPosition(section) {
+      return this._ready() && this._mode() === "jog" && !this._selectionBusy() &&
+        this._hass?.connected !== false && this._hass?.connection?.connected !== false &&
+        this._state()?.attributes.positions?.[section]?.estimate_state === "tracking";
+    }
+    _canConfigure() {
+      return !!this._state() && !this._selectionBusy() &&
+        this._hass?.connected !== false && this._hass?.connection?.connected !== false;
+    }
+    _buildPositions(layout) {
+      const root = this.shadowRoot.getElementById("positions");
+      root.replaceChildren();
+      const forms = this.shadowRoot.getElementById("calibration-forms");
+      forms.replaceChildren();
+      this._positionRows = new Map();
+      for (const { section, name } of layout) {
+        const row = document.createElement("div"); row.className = "position-seat";
+        const title = document.createElement("h3"); title.textContent = name;
+        const value = document.createElement("p"); value.setAttribute("aria-live", "polite");
+        const slider = document.createElement("input");
+        slider.type = "range"; slider.min = "0"; slider.max = "100"; slider.step = "1";
+        slider.setAttribute("aria-label", name + " estimated opening");
+        const reference = document.createElement("button"); reference.textContent = "Confirm fully closed (0%)";
+        const details = document.createElement("details"), summary = document.createElement("summary");
+        details.open = false;
+        summary.textContent = name; details.append(summary);
+        const form = document.createElement("div"); form.className = "calibration";
+        const inputs = [];
+        for (const caption of ["Full opening (seconds)", "Full closing (seconds)"]) {
+          const label = document.createElement("label"), text = document.createElement("span"), input = document.createElement("input");
+          text.textContent = caption; input.type = "number"; input.min = "1"; input.max = "60"; input.step = "0.1";
+          input.setAttribute("aria-label", name + " " + caption);
+          label.append(text, input); form.append(label); inputs.push(input);
+        }
+        const save = document.createElement("button"); save.textContent = "Save times"; form.append(save);
+        const guide = document.createElement("button"); guide.textContent = "Guided calibration";
+        guide.onclick = () => {
+          if (this._positionRows.get(section)?.guide === guide && this._ready() && !this._selectionBusy()) {
+            this._error = "";
+            return this._guide.begin(section);
+          }
+        };
+        const bufferForm = document.createElement("div"); bufferForm.className = "calibration";
+        const buffers = [];
+        for (const caption of ["Extra opening (seconds)", "Extra closing (seconds)"]) {
+          const label = document.createElement("label"), text = document.createElement("span"), input = document.createElement("input");
+          text.textContent = caption; input.type = "number"; input.min = "0"; input.max = "10"; input.step = "0.1";
+          input.setAttribute("aria-label", name + " " + caption);
+          label.append(text, input); bufferForm.append(label); buffers.push(input);
+        }
+        const saveBuffers = document.createElement("button"); saveBuffers.textContent = "Save extra time"; bufferForm.append(saveBuffers);
+        details.append(guide, reference, form, bufferForm); forms.append(details);
+        const heading = document.createElement("div"); heading.className = "position-heading"; heading.append(title, value);
+        row.append(heading, slider); root.append(row);
+        const entry = { section, details, slider, value, reference, opening: inputs[0], closing: inputs[1], save, guide, openingBuffer: buffers[0], closingBuffer: buffers[1], saveBuffers, bufferDirty: false, bufferKey: null, dirty: false, editing: false, calibrationKey: null };
+        this._positionRows.set(section, entry);
+        slider.oninput = () => { entry.editing = true; value.textContent = "Target " + slider.value + "% (estimated)"; };
+        slider.onchange = () => {
+          const target = Number(slider.value); entry.editing = false;
+          if (this._positionRows.get(section) === entry && this._canPosition(section)) {
+            const intent = { section, target };
+            this._positionTarget = intent;
+            void this._perform("set_position", { section, position: target }).finally(() => {
+              if (this._positionTarget === intent) this._positionTarget = null;
+              this._update();
+            });
+          } else this._update();
+        };
+        slider.onblur = () => { entry.editing = false; this._update(); };
+        reference.onclick = () => {
+          if (this._positionRows.get(section) === entry && this._canConfigure()) {
+            void this._perform("set_position_reference", { section });
+          }
+        };
+        for (const input of inputs) input.oninput = () => { entry.dirty = true; };
+        save.onclick = async () => {
+          if (this._positionRows.get(section) !== entry || !this._canConfigure()) return;
+          const opening = Number(entry.opening.value), closing = Number(entry.closing.value);
+          if (![opening, closing].every((seconds) => Number.isFinite(seconds) && seconds >= 1 && seconds <= 60)) {
+            this._error = "Enter full opening and closing times from 1 to 60 seconds."; this._update(); return;
+          }
+          if (await this._perform("configure_position", { section, opening_seconds: opening, closing_seconds: closing })) entry.dirty = false;
+        };
+        for (const input of buffers) input.oninput = () => { entry.bufferDirty = true; };
+        saveBuffers.onclick = async () => {
+          if (this._positionRows.get(section) !== entry || !this._canConfigure()) return;
+          const values = [entry.openingBuffer.value, entry.closingBuffer.value];
+          const [opening, closing] = values.map(Number);
+          if (values.some(value => String(value).trim() === "") || ![opening, closing].every(seconds => Number.isFinite(seconds) && seconds >= 0 && seconds <= 10)) {
+            this._error = "Enter opening and closing endpoint buffers from 0 to 10 seconds."; this._update(); return;
+          }
+          if (await this._perform("configure_endpoint_buffers", { section, opening_buffer_seconds: opening, closing_buffer_seconds: closing })) entry.bufferDirty = false;
+        };
+      }
+    }
+    _updatePositions() {
+      this.shadowRoot.getElementById("positions").hidden = this._config.show_positions === false;
+      const positions = this._state()?.attributes.positions || {};
+      const idle = this._canConfigure();
+      for (const [section, row] of this._positionRows || []) {
+        const estimate = positions[section] || {}, state = estimate.estimate_state || "not_calibrated";
+        const percent = estimate.last_estimate;
+        if (!row.editing) {
+          row.slider.value = typeof percent === "number" ? String(Math.round(percent)) : "0";
+          row.value.textContent = state === "tracking" && typeof percent === "number"
+            ? Math.round(percent) + "% estimated" : state === "unconfirmed"
+              ? "Unconfirmed — confirm unchanged or fully closed." : state === "unknown"
+                ? "Unknown — use cover Open/Close or confirm fully closed." : "Enter opening and closing times to calibrate.";
+        }
+        if (this._pending && this._positionTarget?.section === section) {
+          row.value.textContent = "Moving toward " + this._positionTarget.target + "% (estimated)";
+        }
+        row.guide.disabled = !this._ready() || this._selectionBusy();
+        row.slider.disabled = !this._canPosition(section);
+        row.reference.disabled = !idle || !estimate.opening_seconds || !estimate.closing_seconds;
+        const key = JSON.stringify([estimate.opening_seconds, estimate.closing_seconds]);
+        if (!row.dirty && row.calibrationKey !== key) {
+          row.opening.value = estimate.opening_seconds == null ? "" : String(estimate.opening_seconds);
+          row.closing.value = estimate.closing_seconds == null ? "" : String(estimate.closing_seconds);
+          row.calibrationKey = key;
+        }
+        const bufferKey = JSON.stringify([estimate.opening_buffer_seconds ?? 0, estimate.closing_buffer_seconds ?? 0]);
+        if (!row.bufferDirty && row.bufferKey !== bufferKey) {
+          row.openingBuffer.value = String(estimate.opening_buffer_seconds ?? 0);
+          row.closingBuffer.value = String(estimate.closing_buffer_seconds ?? 0);
+          row.bufferKey = bufferKey;
+        }
+        row.openingBuffer.disabled = row.closingBuffer.disabled = row.saveBuffers.disabled = !idle;
+        row.opening.disabled = row.closing.disabled = row.save.disabled = !idle;
+      }
+      const confirm = this.shadowRoot.getElementById("confirm-positions");
+      confirm.hidden = !Object.values(positions).some((seat) => seat.estimate_state === "unconfirmed");
+      confirm.disabled = !idle;
+      this.shadowRoot.getElementById("invalidate-positions").disabled = this._pending || !this._config.device_id;
+    }
+    _updateGuide() {
+      const intent = this._guide.active, status = intent?.status || this._guide.lastStatus;
+      const root = this.shadowRoot.getElementById("calibration-guide");
+      root.hidden = !intent && !(status?.mode === "one_touch" && status?.stage === "cancelled");
+      if (!intent && status?.stage === "saved" && this._savedGuideStatus !== status) {
+        this._savedGuideStatus = status;
+        this.shadowRoot.getElementById("calibration-settings").open = false;
+      }
+      const section = intent?.section || status?.section;
+      const name = this._layout?.find((seat) => seat.section === section)?.name || "Seat " + (section || "");
+      const oneTouch = status?.mode === "one_touch";
+      this.shadowRoot.getElementById("guide-title").textContent = name + (oneTouch ? " One-touch calibration" : " guided calibration");
+      const stage = status?.stage;
+      const steps = {
+        ready_home: ["Start with this seat fully closed. Close it now, or confirm it is already fully closed.", "Close this seat"],
+        homing: ["Tap Fully closed as soon as this seat reaches its closed endpoint.", "Fully closed"],
+        ready_open: ["The seat is fully closed. Start opening, then tap Fully open at the endpoint.", "Start opening"],
+        opening: ["Tap Fully open as soon as this seat reaches its open endpoint.", "Fully open"],
+        ready_close: ["Opening time recorded. Start closing, then tap Fully closed at the endpoint.", "Start closing"],
+        closing: ["Tap Fully closed as soon as this seat reaches its closed endpoint.", "Fully closed"],
+        stopping: ["Releasing the command. Wait before starting the next step.", "Releasing…"],
+        recording: ["Recording the endpoint time and checking that the starting press completed. No interrupt press is sent.", "Recording…"],
+        cancelled: ["Recording ended without saving. One-touch travel may continue. Use a direction button to interrupt while the sofa is moving; a press while idle can start movement.", "Recording ended"],
+        review: ["Both movements are complete and this seat is closed. Review the times, then save. Saving keeps the connection ready and sets the 0% reference.", "Save calibration"],
+        saved: ["Calibration saved. The seat has a fully-closed reference and remains connected. Its Jog slider is ready.", "Saved"],
+      };
+      if (oneTouch && stage === "saved") steps.saved = ["Times saved. The sofa remains connected in One-touch mode. Sliders require Jog: while the seat is still closed, select Jog and confirm fully closed again.", "Saved"];
+      const [instructions, label] = steps[stage] || ["Preparing the guide. No movement starts until you choose a movement step.", "Preparing…"];
+      this.shadowRoot.getElementById("guide-instructions").textContent = instructions +
+        (oneTouch && !["saved", "cancelled"].includes(stage)
+          ? " One-touch: endpoint taps only record time. Wait for the seat to finish at each endpoint. Cancel, timeout or connection loss will not stop travel. Avoid other seat/direction buttons during a measurement; they interrupt globally." : "");
+      const times = [];
+      if (status?.opening_seconds != null) times.push("Opening: " + status.opening_seconds + " s");
+      if (status?.closing_seconds != null) times.push("Closing: " + status.closing_seconds + " s");
+      if (["homing", "opening", "closing"].includes(stage)) times.push(status.can_reach ? status.elapsed + " s elapsed" : "Starting…");
+      this.shadowRoot.getElementById("guide-status").textContent = times.join(" · ");
+      const next = this.shadowRoot.getElementById("guide-next");
+      next.textContent = label; next.hidden = ["saved", "cancelled"].includes(stage);
+      next.disabled = !intent || intent.pending || !stage || ["stopping", "recording"].includes(stage) ||
+        (["homing", "opening", "closing"].includes(stage) && !status.can_reach);
+      const closed = this.shadowRoot.getElementById("guide-closed");
+      closed.hidden = stage !== "ready_home"; closed.disabled = !intent || intent.pending;
+      const cancel = this.shadowRoot.getElementById("guide-cancel");
+      cancel.hidden = !intent;
+      cancel.textContent = oneTouch ? "Cancel recording (does not stop travel)" : "Cancel calibration";
+    }
+    _calibrationRequest(action, data) {
+      if (!this._hass || this._hass.connected === false || this._hass.connection?.connected === false) {
+        return Promise.reject(new Error("Disconnected. Calibration was cancelled."));
+      }
+      return this._hass.callWS({ type: "adjustable_sofa/calibration", device_id: this._config.device_id, action, ...data });
+    }
+    async _stopMotion() {
+      if (this._stopping || !this._config.device_id || this._mode() !== "jog") return;
+      this._stopping = true; this._end(); this._update();
+      try { await this._hass.callService("adjustable_sofa", "stop", { device_id: this._config.device_id }); }
+      catch (error) { this._error = error.message || String(error); }
+      finally { this._stopping = false; this._update(); }
+    }
+    _update() {
+      if (!this.shadowRoot) return;
+      const state = this._state();
+      const attributes = state?.attributes || {};
+      const mode = this._mode();
+      const count = Number.isInteger(attributes.section_count) ? attributes.section_count : 0;
+      this._buildRows(count >= 1 && count <= 4 ? count : 0);
+      this.shadowRoot.querySelector("h2").textContent = this._config.name || "Adjustable Sofa";
+      const select = this.shadowRoot.getElementById("mode");
+      const entityMode = this._hass?.states[this._modeEntity]?.state;
+      const selectedMode = ["jog", "one_touch"].includes(entityMode) ? entityMode : mode;
+      select.value = ["jog", "one_touch"].includes(selectedMode) ? selectedMode : "";
+      this.shadowRoot.getElementById("mode-summary").textContent = selectedMode === "jog" ? "· Jog" : selectedMode === "one_touch" ? "· One-touch" : "· Not connected";
+      select.disabled = this._selectionBusy() || !this._config.device_id;
+      select.title = "Change operation mode only while the sofa is stationary and no command or guide is active.";
+      const enable = this.shadowRoot.getElementById("enable");
+      enable.textContent = this._pendingService === "connect" ? "Connecting…" : this._pendingService === "disconnect" ? "Disconnecting…" : state?.state === "on" ? "Disconnect" : "Connect";
+      enable.disabled = this._pending || !this._config.device_id;
+      const stop = this.shadowRoot.getElementById("stop");
+      stop.hidden = mode !== "jog";
+      stop.disabled = this._stopping || !this._config.device_id;
+      const guideMode = this._guide.active?.status?.mode;
+      if (this._guide.active && !this._guide.active.finishing &&
+          (!this._ready() || (guideMode && mode !== guideMode))) this._end();
+      if (!this._ready() && this._gesture.active) this._end();
+      const selectionBusy = this._selectionBusy();
+      for (const { seat, input } of this._seatInputs || []) {
+        input.checked = this._selected.has(seat);
+        input.disabled = selectionBusy;
+      }
+      this.shadowRoot.getElementById("all-seats").disabled = selectionBusy || !count || this._selected.size === count;
+      this.shadowRoot.getElementById("clear-seats").disabled = selectionBusy || !this._selected.size;
+      this.shadowRoot.getElementById("selection").textContent = this._selected.size
+        ? "Selected: " + (this._layout || []).filter((seat) => this._selected.has(seat.section)).map((seat) => seat.name).join(", ")
+        : "Select at least one seat.";
+      const busy = !!this._guide.active || !!attributes.calibration_active || this._pending || ((attributes.hold_active || attributes.motion_busy) && !this._gesture.active);
+      for (const button of this.shadowRoot.querySelectorAll(".row button")) {
+        const direction = button.getAttribute("aria-label").startsWith("Extend") ? "Extend" : "Retract";
+        button.textContent = direction + (mode === "jog" ? " (hold)" : " (tap)");
+        button.disabled = !this._ready() || !this._selected.size || busy || (!!this._gesture.active && button !== this._heldButton);
+        button.classList.toggle("held", !!this._gesture.active && button === this._heldButton);
+      }
+      let help = "Choose a sofa, then Connect. HA device buttons are taps; use this card for continuous Jog holds.";
+      if (state && !this._ready()) help = "Connect for grouped controls. Native cover sliders connect automatically when needed. Change modes only while stationary.";
+      if (this._ready() && mode === "jog") help = "Choose seats, then press and hold Extend or Retract; lift to release. Each hold is capped at 30 seconds.";
+      if (attributes.hold_active && !this._gesture.active) help = "Releasing the held command…";
+      if (mode === "one_touch") help = "One-touch: tap to start. Tap any direction, even another seat, to interrupt. Disabling controls does not stop travel.";
+      this._updatePositions();
+      this._updateGuide();
+      this._updateMapping();
+      this.shadowRoot.getElementById("help").textContent = help;
+      this.shadowRoot.getElementById("error").textContent = this._error || attributes.hold_error || (attributes.calibration_error ? "Guided calibration ended without saving measurements. Start again." : "");
+    }
+    _holdRequest(action, data) {
+      if (!this._hass || this._hass.connected === false || this._hass.connection?.connected === false) {
+        return Promise.reject(new Error("Disconnected. Release the button and reconnect."));
+      }
+      return this._hass.callWS({ type: "adjustable_sofa/hold", device_id: this._config.device_id, action, ...data });
+    }
+    async _perform(service, data) {
+      if (this._pending) return;
+      this._pending = true;
+      this._pendingService = service;
+      this._error = "";
+      this._update();
+      try {
+        await this._hass.callService("adjustable_sofa", service, { device_id: this._config.device_id, ...data });
+        return true;
+      } catch (error) {
+        this._error = error.message || String(error);
+        return false;
+      } finally {
+        this._pending = false;
+        this._pendingService = null;
+        this._update();
+      }
+    }
+    async _toggleControls() {
+      if (this._pending || !this._config.device_id) return;
+      const service = this._state()?.state === "on" ? "disconnect" : "connect";
+      this._end();
+      await this._perform(service, {});
+    }
+  }
+
+  class SofaCardEditor extends HTMLElement {
+    setConfig(config) { this._config = { ...config }; this._render(); }
+    set hass(hass) { this._hass = hass; this._render(); }
+    _render() {
+      if (!this._hass || !this._config) return;
+      if (!this._form) {
+        this._form = document.createElement("ha-form");
+        this._form.schema = [
+          { name: "device_id", required: true, selector: { device: { integration: "adjustable_sofa" } } },
+          { name: "name", selector: { text: {} } },
+          { name: "show_positions", selector: { boolean: {} } },
+        ];
+        this._form.computeLabel = (field) => field.name === "device_id" ? "Sofa" : field.name === "show_positions" ? "Show estimated position sliders" : "Card title";
+        this._form.addEventListener("value-changed", (event) => {
+          this._config = { ...this._config, ...event.detail.value };
+          this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._config }, bubbles: true, composed: true }));
+        });
+        this.append(this._form);
+      }
+      this._form.hass = this._hass;
+      this._form.data = { show_positions: true, ...this._config };
+    }
+  }
+  if (!customElements.get("adjustable-sofa-card")) customElements.define("adjustable-sofa-card", SofaCard);
+  if (!customElements.get("adjustable-sofa-card-editor")) customElements.define("adjustable-sofa-card-editor", SofaCardEditor);
+  globalThis.customCards = globalThis.customCards || [];
+  if (!globalThis.customCards.some((card) => card.type === "adjustable-sofa-card")) {
+    globalThis.customCards.push({ type: "adjustable-sofa-card", name: "Adjustable Sofa", description: "Select seats together. Hold in jog mode; tap to start or interrupt in one-touch mode.", preview: true });
+  }
+})();
+

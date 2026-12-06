@@ -1,0 +1,251 @@
+ADJUSTABLE SOFA 0.11.0 VALIDATION
+
+471 Python backend/Home Assistant tests passed with Internet sockets disabled
+and real BLE connect patched to fail. All movement and mode writes use fake
+clients. 83 Node tests passed: one-use gesture tokens, cancellation before
+prepare/start responses, no heartbeat backlog, failed renewal, competing
+pointers, simulated DOM mouse/keyboard release, pointer cancellation/capture
+loss, blur/pagehide/offline/hidden/removal/reconnect, mode selection and native
+one-touch clicks. Node syntax check passed. Ruff/format checks pass. Production
+Pyright reports zero errors and zero warnings, targeting Linux.
+
+Buffer-specific coverage adds 38 Python/HA cases. They check strict finite 0–10 s
+validation, zero/default compatibility, per-direction endpoint totals, individual
+All seats buffers and cohorts, unchanged intermediate rates/trust, generation
+fences, the 70 s maximum planned endpoint, and deferral of anchoring until the
+extra time finishes. Missing/corrupt saved buffers default to zero without
+invalidating measured times or a valid saved position.
+
+Actual HA tests exercise configuration Number entities, atomic local action,
+permission/idle guards, reload with stable IDs and saved values, padded native
+endpoint timing and unchanged intermediate targets. Real guided calibration with
+fake BLE ignores buffer time while preserving buffer settings for future endpoints.
+All saving tests assert zero GATT writes/connections. Seven added simulated card
+cases cover mapped/local-only saves, calibration preservation, empty/invalid
+values, zero reset, unsaved input retention and disabled busy controls.
+
+Full endpoint coverage adds 26 offline cases for 0%/100%, known and unknown starting
+positions, repeated Close at displayed zero, native All seats Close at zero, full
+direction-time selection, accumulated per-seat group travel and minimum top-ups.
+Tests require an actually started hold before recording an endpoint, defer references
+until release cleanup finishes, and reject generation changes during cleanup.
+
+Stop, disconnect, invalidation, write/release failure and cancellation leave single
+endpoints unknown. A group stopped after one completed batch retains that seat's
+reference and starts no later batch. Saved direction reversal remains effective.
+After endpoint recovery, ordinary intermediate positioning works without a manual
+reference. Unknown intermediate targets are rejected before connecting.
+
+Existing no-op tests now use intermediate targets: endpoints deliberately are no
+longer no-ops. No motor-setting writes, new wire formats, physical endpoint feedback
+or travel-time remeasurement are introduced. Hardware accuracy is not claimed.
+
+All seats coverage adds 35 tests: pure planning for 1–4 seats, separate opening
+and closing rates, 0/100 endpoints, mixed direction/starting positions, mean equal
+to target without false no-op, deadband without fake arrival, overshoot without
+reversal, and generation invalidation of already-finished seats. New requests
+use updated calibration. No new wire format or transport implementation is used.
+
+Actual HA cover tests verify automatic All seats creation only after all seats
+are calibrated, normal Open/Close/Set position/Stop services, masks 0x07/0x06/0x04,
+exactly one lazy connection, no mode write, and full settled release completion
+before any next held batch. Shared percentage equals the mean of actual estimates.
+Tests preserve All seats identity/calibration through remapping/reload and check
+the saved direction reversal on every stage.
+
+Boundary tests interrupt after the first batch via Stop, Disconnect, invalidation,
+cancellation, link loss or mode change; later stages never run. Stop during a held
+batch keeps partial estimates and starts nothing else. A later write failure is
+submitted once, triggers cleanup/unknown trust, and never reconnects or runs the
+final stage. Stop/Disconnect/cancel during lazy setup send no first motor frame.
+Competing individual/ordinary moves are rejected while the group owns the lane.
+
+All this uses fake BLE and the actual HA service/entity code without a running
+HA connection, physical sofa or browser UI. Staged simultaneous-start behavior,
+radio-loss stopping and 800 ms release timing have not been measured on hardware.
+
+Saved-position/lazy-connection regressions verify known nonzero estimates survive
+restart/reload and idle disconnect without confirmation, valid legacy unconfirmed
+records migrate to tracking, and genuine unknown/missing data never become a
+fabricated 0% reference. Existing cover IDs and calibration persist. Cover entities
+remain available offline; unknown estimates reject intermediate positioning
+but permit calibrated full endpoint recovery.
+
+Actual HA cover-service tests verify a disconnected command reads identity/mode
+before any held frame, uses the saved percentage/direction, performs a fresh Jog
+check and reuses a ready link. Idle radio loss never reconnects by itself. Stop and unchanged intermediate targets need no connection. Wrong identity, mode mismatch
+and failed connect send no motor or mode-register writes.
+
+Blocked-connector tests exercise Stop, Disconnect, position invalidation and task
+cancellation during lazy setup. All prevent a first motor frame; another target
+is rejected while the original request owns the lane. A failed motor submission
+leaves unknown position and disconnected state; subsequent positioning neither
+reconnects nor retries until a real reference is supplied. These checks use fake
+BLE clients and real HA services only, not the user's running instance.
+
+Native covers are created once both per-section times exist, without connection
+or motor writes. Tests run the actual HA cover platform and native Set position,
+Open, Close and Stop services with fake BLE. Coverage includes command direction,
+selected section, reversed direction, Stop during movement, busy-target rejection,
+fresh-mode gating, unknown-position guards, saved-position restoration and listener
+cleanup. Covers explicitly allow concurrent HA service admission so Stop reaches
+the existing controller lane immediately rather than being queued behind a move.
+
+Manual recalibration replaces both rates on the existing cover and invalidates
+its reference; a subsequent fake native move uses the new opening and closing
+times. Both Jog and One-touch guided recalibration update the same cover, with
+zero writes on Save. Timed positioning remains blocked in One-touch. Mapping updates friendly
+names while preserving cover IDs, section calibration and existing options.
+
+Card coverage checks all setup sections start collapsed, open/dirty state survives
+ordinary updates, guided controls remain visible while active, setup closes once
+on Save and can be reopened, and custom sliders can be hidden without losing
+setup access. CSS tests require HA theme variables and no override of HA card
+surface/radius/shadow; these are not visual theme/layout checks.
+
+In-card mapping uses HA's existing admin-only options-flow API, verified against
+the installed HA route. Simulated tests check exact 3/1/2 payloads and physical
+Left/Middle/Right order, duplicate-section rejection, connected/busy/non-admin/
+offline guards and server-side rejection without speculative relabelling.
+Backend options tests validate complete one-to-one layouts and require a fully
+disconnected, idle sofa, including after read-only status connection. No new
+raw-write or configuration mutation API is introduced.
+
+Connect/card regression checks cover durable resource create/update/dedup,
+other integrations' resources left untouched, YAML-resource handling, static
+registration retry, and both stable/versioned file URLs returning FileResponse
+200 through the real HA HTTP router without binding sockets. Picker metadata
+and editor elements are checked in simulated DOM, not a live HA browser.
+
+Connected mode-select visibility, last-confirmed display during fresh reads,
+fresh-mode movement gating, verified mode changes preserving readiness, busy
+mode/reference rejection, connected local closed reference without GATT writes,
+and Connect/Disconnect actions are checked. Guide Save keeps readiness, fences
+old gestures and emits no motor/mode writes. A held Jog command runs beyond
+one native tap, renews until explicit release, then sends neutral cleanup.
+
+Seat-group coverage checks all seven nonempty three-seat combinations, a
+fourth-seat mask, invalid/duplicate/empty/mixed-All/unavailable groups, one
+combined press in Jog/One-touch with reversal, immutable prepared groups and
+unchanged masks through release. HA action and authenticated WebSocket tests
+exercise seat lists; existing single/all tests still pass. Frontend tests check
+empty selection, checkboxes, All seats/Clear, no calls on selection, selection
+freezing while held, grouped one-touch and updated advertised seat counts.
+
+Mapping coverage validates one-to-one layouts for 1–4 sections, rejects corrupt
+or duplicate layouts, exercises the actual HA options form and its controls-off
+guard, persists 3/1/2 -> Left/Middle/Right, reloads only on layout changes, keeps
+entity IDs/reversal, updates friendly names and card attributes, and sends the
+original section mask for a mapped group. Options saving/reload uses no BLE.
+Card tests check physical order/names, original IDs for both press and hold,
+selection reset on mapping change and fallback for malformed layout attributes.
+
+One-touch calibration coverage verifies captured mode-1 admission, one native
+pulse per explicit Start, continued recording after pulse completion, native
+initial closing, opening/closing direction reversal, and atomic old-time
+preservation. Endpoint and Save tests reset the fake GATT writer after each
+pulse and assert zero additional writes. Pulse-cleanup failures and cancellation
+during endpoint validation cannot save measurements or retry a press.
+
+Cancellation, owner closure, manager closure, disabled controls, ordinary Stop,
+heartbeat expiry and phase timeout after a pulse all generate no new GATT writes.
+Fresh mode-0/unsupported replies reject a mode-1 Start before held frames.
+Stale endpoint/phase messages and position sliders remain blocked. Actual HA
+WebSocket tests measure/review/save in One-touch without endpoint/Save/mode
+writes; native Number and action positioning remain unavailable/rejected in
+mode 1. Existing Jog calibration, position and One-touch interruption tests pass.
+
+Frontend tests exercise the mapped One-touch guide, exactly two explicit Starts,
+record-only endpoint requests, no motor/mode service dispatch, Jog-only sliders,
+mode-change cancellation and continuing-travel messaging after cancellation,
+blur, hidden page, card removal and loss of connection. The in-memory fixture
+can simulate either mode; no real browser or hardware test is claimed.
+
+Guided calibration coverage exercises optional initial closing and skip-closed,
+separate explicit opening/closing starts and endpoint taps, unchanged old times
+until Save, closed reference/readiness on Save, and no automatic next movement.
+Ownership, stale phase/renewal sequence, original link/epoch/generation fences,
+lease expiry, hard phase cap, early endpoint before first frame, too-short/long
+measurements, fresh non-Jog readback, release failure, Stop/disable/disconnect,
+external invalidation, owner closure, manager shutdown and rejected background
+task creation are checked with fake BLE. A real monotonic-clock test verifies
+query delay and release-tail cleanup are excluded from the recorded endpoint
+time. Both measured phases preserve reversed direction mapping.
+
+Actual authenticated HA WebSocket tests exercise measurement/review/Save,
+calibration persistence, permission loss, connection-close and unload cleanup,
+blocked native position controls during reservation, and no mode-register write.
+Frontend tests cover the mapped seat guide, optional initial closing, explicit
+phase buttons/review/Save, cancelled late begin/endpoint replies, out-of-order
+heartbeats, failed renewal and blur/hidden/removal/offline/Escape/Stop cleanup.
+The in-memory offline fixture includes the guide using simulated times.
+
+Position coverage checks separately calibrated direction times, every selected
+seat's own rate, target planning/clamping/deadband, corrupt storage/invalid
+numbers, and known/unknown position trust. Fake GATT tests measure first-held to
+first-neutral timing with delayed reads and a release tail, manual group moves,
+held leases, reversed position moves, Stop partial travel, a reserved hold lane,
+concurrent target rejection, invalidation during the mode read and during travel,
+one-touch refusal, release/write failure, task cancellation and link loss.
+Long position plans use the 60-second calibration bound; normal timed-action
+limits stay unchanged. No live movement calibration was attempted.
+
+Actual HA Number/button/service tests configure both directions, record 0%,
+move a fake seat, persist/reload calibration and last estimates, require
+automatic trust after reload, preserve unknown status after remote/app reporting,
+reject malformed requests, and enforce entity/device-control permissions.
+Card tests cover mapped per-seat sliders, preview without requests, exactly one
+commit, unknown/unconfirmed/not-calibrated/one-touch/off/busy/offline guards,
+local calibration/reference actions, invalid inputs, restored confirmation and
+remote/app invalidation. Stop remains callable during a pending position action,
+and another target is not queued. tests/ui-fixture.html includes simulated
+physical labels, calibration and position state with in-memory-only responses.
+
+Backend coverage includes actual HA setup/entities/actions/unload/shutdown,
+mode-write literals and read-after-write verification, failed/delayed readbacks,
+busy-command guard, explicit device permissions, one-touch native presses
+and jog-only neutral Stop/timed/leased movement, original/reversed mapping,
+prepared token expiry and release-before-start, owner isolation, stale sequence
+rejection, reconnect/Stop fencing, lease renewal/expiry/hard cap, connection-close
+and teardown cleanup. Existing packet vectors and coexistence checks pass.
+
+Python 3.14.10 with:
+homeassistant: 2026.12.0b2
+bleak: 3.0.2
+bleak-retry-connector: 4.7.1
+pytest: 9.0.3
+pytest-asyncio: 1.4.0
+ruff: 0.15.16
+pyright: 1.1.411
+node: v23.10.0
+
+The browser preview rejected local-file URLs under its URL policy. No alternate
+browser surface or network workaround was attempted. Frontend tests simulate
+DOM/events; no visual layout, real browser PointerEvent/touch or real HA UI test
+is claimed. tests/ui-fixture.html uses only in-memory stubs, never HA/Bluetooth.
+
+The user confirms working basic control/direction reversal and global one-touch
+interruption in the original controls, including another seat. The mode register
+write is verified from static app source and checked by independent literals and
+readback tests. Guided calibration, estimated positioning, seat-group motion,
+mode writes and held/native one-touch controls have not been physically
+validated by the agent.
+Software lease expiry does not establish
+physical stop latency or radio-loss behavior. No raw motor trace was supplied.
+
+No deployment, live sofa connection, setting write or motor command was sent
+while preparing this build. Extracted app JS was not executed. Existing entries,
+entity/action IDs and local reverse-direction options are preserved. Adjustable
+Bed files and proxy firmware are untouched.
+
+
+PACKAGED VALIDATION
+Extracted the 0.11.0 source ZIP into a fresh directory. All 471 Python/HA tests
+and all 83 simulated card tests passed again, including 38 buffer-specific cases.
+Packaged Ruff/format checks pass; production Pyright reports zero errors/warnings.
+Archive CRCs are valid and component hashes match the tested extracted files.
+Protocol/transport files remain byte-for-byte unchanged from 0.10.0.
+
+No deployment, running-HA access, live BLE connection, physical motor/mode write
+or extracted companion-app execution occurred. Padded endpoint references remain
+timed assumptions; no hardware end-stop detection or buffer recommendation is claimed.
