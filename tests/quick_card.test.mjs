@@ -283,6 +283,22 @@ test("card styling uses only theme variables, with no colours of its own", () =>
   assert.match(css, /\.dialog\{[^}]*background:var\(--ha-card-background,var\(--card-background-color\)\)/);
 });
 
+test("buttons, icon tiles and the card body use Bubble Card's theme variable chains", () => {
+  const window = load();
+  const css = window.document.createElement("adjustable-sofa-quick-card").shadowRoot.querySelector("style").textContent;
+  assert.match(css, /--sofa-button-background:var\(--bubble-sub-button-background-color,var\(--bubble-icon-background-color,var\(--bubble-secondary-background-color,var\(--card-background-color,var\(--ha-card-background\)\)\)\)\)/);
+  assert.match(css, /--sofa-icon-background:var\(--bubble-icon-background-color,var\(--bubble-secondary-background-color,var\(--card-background-color,var\(--ha-card-background\)\)\)\)/);
+  assert.match(css, /--sofa-body-background:var\(--bubble-main-background-color,var\(--background-color-2,var\(--secondary-background-color\)\)\)/);
+  assert.match(css, /--sofa-icon-color:var\(--bubble-accent-color,/);
+  assert.match(css, /(^|\})button\{[^}]*background:var\(--sofa-button-background\)/);
+  assert.match(css, /\.icon-tile\{[^}]*background:var\(--sofa-icon-background\);color:var\(--sofa-icon-color\)/);
+  assert.match(css, /ha-card\{[^}]*background:var\(--sofa-body-background\)/);
+  // The old flat fill made every button an opaque input colour regardless of the theme's card colour.
+  assert.doesNotMatch(css, /--input-fill-color/);
+  // The pressed preset and Connected pill still use the theme's primary colour.
+  assert.match(css, /button\.active\{background:var\(--primary-color\);color:var\(--text-primary-color\)\}/);
+});
+
 test("individual seats open in a modal pop-up and start closed", async () => {
   const window = load();
   const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));

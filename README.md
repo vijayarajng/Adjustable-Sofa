@@ -63,7 +63,7 @@ If Adjustable Sofa is missing from the picker:
 
 1. Open Settings > Dashboards > top-right menu > Resources.
 2. Add this URL with type **JavaScript module**:
-   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.4`
+   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.5`
    Update an existing Adjustable Sofa resource instead of adding duplicate copies.
 3. Fully reload the page, then reopen Add card. If necessary, choose Manual and
    enter the following, then use Show visual editor to choose your sofa:
@@ -101,10 +101,15 @@ presets and Open / Stop / Close) in your mapped physical order (1–4 seats). It
 centred dialog on larger screens and a bottom sheet on phones. Close it with its close
 button, Escape, or a tap outside it.
 
-The card has no theme of its own. Colours, fills, corners and the card background all
-come from your Home Assistant theme, so a translucent or "glass" theme makes the card
-translucent too. Like Bubble Card, the pop-up uses your theme's card background over a
-strong blur of the dashboard, so text behind it never shows through sharply.
+The card has no theme of its own. It reads the same theme variables as Bubble Card, so
+it looks like your Bubble cards under any theme: the card body and the pop-up's seat
+panels use `--secondary-background-color`, while buttons and icon tiles use
+`--card-background-color`. A translucent or "glass" theme makes both translucent.
+Themes that set Bubble Card's own variables (`--bubble-main-background-color`,
+`--bubble-sub-button-background-color`, `--bubble-icon-background-color`,
+`--bubble-accent-color`, `--bubble-border-radius` and so on) style this card the same
+way. Like Bubble Card, the pop-up uses your theme's card background over a strong blur
+of the dashboard, so text behind it never shows through sharply.
 
 Add it with Edit dashboard > Add card > **Adjustable Sofa Quick Controls**, then
 choose your sofa. Entities are found automatically. Or use YAML (the visual editor is

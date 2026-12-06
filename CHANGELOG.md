@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.5
+
+Quick controls card colours now come from the same theme variables Bubble Card uses,
+so buttons and icon tiles pick up a theme's translucency instead of a flat fill:
+buttons, the Connection pill, the seats button and icon tiles use
+`--card-background-color` (or the theme's `--bubble-*` overrides), and the card body
+and pop-up seat panels use `--secondary-background-color`. The icon colour follows
+`--bubble-accent-color` when the theme sets it. Sizes are reduced to match Bubble
+Card's large button: 42px icon tile, 13px name and 36px buttons.
+
 ## 0.12.4
 
 Redesign the Individual seats pop-up to match Bubble Card's adaptive dialog: a title
