@@ -61,7 +61,7 @@ class _FavoritesMixin(Entity):
 
     def _favorite_attributes(self) -> dict[str, object]:
         entry = er.async_get(self.hass).async_get(self.entity_id)
-        favorites = favorites_from_options(entry.options.get("cover")) if entry is not None else None
+        favorites = favorites_from_options(entry.options) if entry is not None else None
         return {"favorite_positions": list(favorites) if favorites else None}
 
 

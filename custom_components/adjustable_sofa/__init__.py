@@ -131,7 +131,7 @@ def device_entities(hass: HomeAssistant, runtime: SofaRuntime) -> dict[str, Any]
 def cover_favorites(hass: HomeAssistant, entity_id: str) -> tuple[int | float, ...] | None:
     """A cover's native favorite positions from the entity registry, if stored."""
     entry = er.async_get(hass).async_get(entity_id)
-    return favorites_from_options(entry.options.get("cover")) if entry is not None else None
+    return favorites_from_options(entry.options) if entry is not None else None
 
 
 def _positions_list(value: object) -> list[int]:

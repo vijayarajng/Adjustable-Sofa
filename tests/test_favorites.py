@@ -67,6 +67,16 @@ class FavoritesFromOptions(unittest.TestCase):
                 options = {"cover": {"favorite_positions": stored}}
                 self.assertEqual(favorites.favorites_from_options(options), expected)
 
+    def test_callers_pass_the_whole_registry_options(self):
+        # favorites_from_options picks out the "cover" domain itself. Passing
+        # entry.options.get("cover") made every cover report no favorites.
+        root = _PATH.parent
+        for name in ("cover.py", "__init__.py"):
+            with self.subTest(file=name):
+                source = (root / name).read_text()
+                self.assertIn("favorites_from_options(entry.options)", source)
+                self.assertNotIn('favorites_from_options(entry.options.get("cover"))', source)
+
     def test_non_mapping_cover_options_return_none(self):
         self.assertIsNone(favorites.favorites_from_options({"cover": "nope"}))
 

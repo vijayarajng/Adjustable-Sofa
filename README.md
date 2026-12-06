@@ -63,7 +63,7 @@ If Adjustable Sofa is missing from the picker:
 
 1. Open Settings > Dashboards > top-right menu > Resources.
 2. Add this URL with type **JavaScript module**:
-   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.2`
+   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.3`
    Update an existing Adjustable Sofa resource instead of adding duplicate copies.
 3. Fully reload the page, then reopen Add card. If necessary, choose Manual and
    enter the following, then use Show visual editor to choose your sofa:

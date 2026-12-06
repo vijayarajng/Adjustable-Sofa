@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.3
+
+Fix covers always reporting `favorite_positions: null`, so the Quick controls card
+and generated dashboard YAML showed Home Assistant's defaults instead of the
+favorites saved in the more-info dialog. The cover options were unwrapped twice
+before reading the favorites.
+
 ## 0.12.2
 
 Lay out the Quick controls card like a compact Bubble Card button: a header with a
