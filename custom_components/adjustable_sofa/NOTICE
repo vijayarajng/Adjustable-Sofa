@@ -3,7 +3,27 @@ Adjustable Sofa 0.11.0 is an independent local integration.
 Upstream credit: ha-adjustable-bed
   Project:   https://github.com/kristofferR/ha-adjustable-bed
   Author:    kristofferR
-  License:   MIT, Copyright (c) 2026 kristofferR (retained in LICENSE)
+  License:   MIT (the copyright and permission notice are in this file, NOTICE)
+  Copyright (c) 2026 kristofferR
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy
+  of this software and associated documentation files (the "Software"), to deal
+  in the Software without restriction, including without limitation the rights
+  to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+  copies of the Software, and to permit persons to whom the Software is
+  furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all
+  copies or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+  IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+  FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+  AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+  LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+  OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+  SOFTWARE.
+
   Reviewed:  base commit 70cad03ce851e886890be63b3e339bbc7be800ce
 
 Code adapted from that project:

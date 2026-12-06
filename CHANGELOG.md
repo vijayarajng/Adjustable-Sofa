@@ -16,7 +16,7 @@ It reads entity IDs only and sends no sofa commands.
 Declare `http` as an `after_dependencies` entry, as `hassfest` requires. Add HACS
 metadata, the HACS-first install instructions and a validation workflow.
 
-Credit kristofferR/ha-adjustable-bed (MIT) in LICENSE, NOTICE and README, naming the
+Credit kristofferR/ha-adjustable-bed (MIT) in NOTICE and README, naming the
 adapted cancellation helper and frontend resource registration.
 
 Add Python tests for the YAML builder and jsdom tests for the new card
