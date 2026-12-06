@@ -145,7 +145,10 @@ card shows the same values for each cover, so the card, the more-info dialog and
 native favorite features always agree.
 
 Home Assistant has no built-in action to change them, so this integration adds one.
-In Developer tools > Actions, run:
+The easiest way is the **Favorite positions** section at the bottom of the Adjustable
+Sofa card (`adjustable-sofa-card`): type up to six percentages such as `0, 55, 90, 100`
+and press **Save favorites**. The field shows the current values and is available to
+administrators only. You can also run the action yourself in Developer tools > Actions:
 
 ```yaml
 action: adjustable_sofa.set_favorite_positions

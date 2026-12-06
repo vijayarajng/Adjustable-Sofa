@@ -22,6 +22,9 @@ change. Without a stored list the card and generated YAML use Home Assistant's d
 (0/25/75/100%). The card's visual editor no longer has a presets field; a YAML
 `presets` list still overrides the favorites, as does `presets` in `get_dashboard_yaml`.
 
+Add a Favorite positions section to the Adjustable Sofa card, where administrators can
+view and save the favorites without opening Developer tools.
+
 Declare `http` as an `after_dependencies` entry, as `hassfest` requires. Add HACS
 metadata, the HACS-first install instructions and a validation workflow.
 

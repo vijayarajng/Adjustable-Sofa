@@ -192,6 +192,7 @@
         ".position-seat{border-top:1px solid var(--divider-color);margin-top:8px;padding-top:8px}.position-seat h3{font:inherit;font-size:14px;font-weight:500;margin:0}.position-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.position-heading p{margin:0;color:var(--secondary-text-color);font-size:13px}.position-seat input[type=range]{width:100%;min-height:36px;accent-color:var(--primary-color)}",
         ".calibration{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin:8px 0}.calibration label{font-size:13px;display:grid;gap:4px}.calibration input{width:100px;padding:8px;font:inherit;color:var(--primary-text-color);background:var(--input-fill-color,var(--secondary-background-color));border:1px solid var(--divider-color);border-radius:6px}",
         ".settings{border-top:1px solid var(--divider-color);margin-top:8px}.settings summary{cursor:pointer;min-height:44px;align-content:center;font-size:14px}.settings summary span{color:var(--secondary-text-color)}.settings details{padding-left:8px}.mode{display:flex;align-items:center;gap:8px;font-size:14px;padding-bottom:8px}",
+        "#favorites-input{width:200px;max-width:100%;box-sizing:border-box}",
         ".selection-tools{display:flex;gap:8px}.selection-tools button{font-size:13px;min-height:36px;padding:4px 10px}",
         ".row{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:center;margin:8px 0}.row>span{display:none}",
         ".row button{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}",
@@ -208,12 +209,19 @@
         "<details id='mode-settings' class='settings'><summary>Operation mode <span id='mode-summary'></span></summary><div class='mode'><label for='mode'>Mode</label>",
         "<select id='mode' aria-label='Operation mode'><option value=''>Connect to read mode</option>",
         "<option value='jog'>Jog</option><option value='one_touch'>One-touch</option></select></div></details>",
-        "<details id='calibration-settings' class='settings'><summary>Calibration &amp; position setup</summary><div id='calibration-forms'></div><div class='tools'><button id='confirm-positions'>Confirm estimates unchanged</button><button id='invalidate-positions'>Remote / app used</button></div><p id='position-help'>Positions use travel-time estimates and assume saved positions stay unchanged while disconnected. Native covers connect automatically when needed. A full native cover Open/Close run restores an estimated 100%/0%; intermediate targets need a known estimate. Extra time applies only to full 0%/100% runs, not calibration or intermediate targets. Sliders remain Jog-only. One-touch endpoint taps only record time; cancelling does not stop travel.</p></details><details id='mapping-settings' class='settings'><summary>Seat mapping</summary><p>Assign each section once using your preferred physical seat labels. Stop the sofa and Disconnect before saving. Labels and covers update together; calibration stays with its original section.</p><div id='mapping-form' class='calibration'></div><button id='mapping-save'>Save seat mapping</button><p id='mapping-status' role='status' aria-live='polite'></p></details><p id='error' class='error' role='status' aria-live='polite'></p>",
+        "<details id='calibration-settings' class='settings'><summary>Calibration &amp; position setup</summary><div id='calibration-forms'></div><div class='tools'><button id='confirm-positions'>Confirm estimates unchanged</button><button id='invalidate-positions'>Remote / app used</button></div><p id='position-help'>Positions use travel-time estimates and assume saved positions stay unchanged while disconnected. Native covers connect automatically when needed. A full native cover Open/Close run restores an estimated 100%/0%; intermediate targets need a known estimate. Extra time applies only to full 0%/100% runs, not calibration or intermediate targets. Sliders remain Jog-only. One-touch endpoint taps only record time; cancelling does not stop travel.</p></details><details id='mapping-settings' class='settings'><summary>Seat mapping</summary><p>Assign each section once using your preferred physical seat labels. Stop the sofa and Disconnect before saving. Labels and covers update together; calibration stays with its original section.</p><div id='mapping-form' class='calibration'></div><button id='mapping-save'>Save seat mapping</button><p id='mapping-status' role='status' aria-live='polite'></p></details><details id='favorites-settings' class='settings'><summary>Favorite positions</summary><p>Preset positions shown on the covers' more-info dialogs and on the Quick controls card. Enter 1 to 6 whole percentages from 0 to 100, separated by commas.</p><div class='calibration'><label><span>Positions (%)</span><input id='favorites-input' type='text' inputmode='numeric' autocomplete='off' placeholder='0, 25, 75, 100' aria-label='Favorite positions in percent, separated by commas'></label><button id='favorites-save'>Save favorites</button></div><p id='favorites-status' role='status' aria-live='polite'></p></details><p id='error' class='error' role='status' aria-live='polite'></p>",
         "</ha-card>",
       ].join("");
       this.shadowRoot.getElementById("mode-settings").open = false;
       this.shadowRoot.getElementById("calibration-settings").open = false;
       this.shadowRoot.getElementById("mapping-settings").open = false;
+      this.shadowRoot.getElementById("favorites-settings").open = false;
+      this.shadowRoot.getElementById("favorites-save").onclick = () => this._saveFavorites();
+      this.shadowRoot.getElementById("favorites-input").oninput = () => {
+        this._favoritesDirty = true;
+        this._favoritesMessage = "";
+        this._updateFavorites();
+      };
       this.shadowRoot.getElementById("mapping-save").onclick = () => this._saveMapping();
       this.shadowRoot.getElementById("all-seats").onclick = () => {
         if (this._selectionBusy()) return;
@@ -254,6 +262,9 @@
       this._rowsCount = -1;
       this._layoutKey = "";
       this._selected = new Set();
+      this._favoritesDirty = false;
+      this._favoritesKey = null;
+      this._favoritesMessage = "";
       this._update();
       void this._resolveEntities();
     }
@@ -466,6 +477,59 @@
         }
       } catch (error) { if (this._config.device_id === device) this._error = error.message || String(error); }
       finally { this._pending = false; this._update(); }
+    }
+    _favoritesEntity() {
+      const entity = this._registry?.all_seats_entity;
+      return entity && this._hass?.states[entity] ? entity : null;
+    }
+    // Parse "0, 25 75" into whole percentages. Returns { positions } or { error }.
+    _parseFavorites(text) {
+      const items = String(text).split(/[\s,;]+/).filter(Boolean);
+      const positions = [];
+      for (const item of items) {
+        const number = /^\d+$/.test(item) ? Number(item) : NaN;
+        if (!Number.isInteger(number) || number > 100) return { error: "Use whole percentages from 0 to 100." };
+        if (!positions.includes(number)) positions.push(number);
+      }
+      if (!positions.length || positions.length > 6) return { error: "Enter between 1 and 6 different positions." };
+      return { positions };
+    }
+    _updateFavorites() {
+      const input = this.shadowRoot.getElementById("favorites-input");
+      const save = this.shadowRoot.getElementById("favorites-save");
+      const status = this.shadowRoot.getElementById("favorites-status");
+      const entity = this._favoritesEntity();
+      const stored = entity ? this._hass.states[entity].attributes.favorite_positions : undefined;
+      const key = JSON.stringify(stored ?? null);
+      if (!this._favoritesDirty && key !== this._favoritesKey) {
+        input.value = quickPresets(stored).join(", ");
+        this._favoritesKey = key;
+      }
+      const admin = !!this._hass?.user?.is_admin;
+      const online = this._hass?.connected !== false && this._hass?.connection?.connected !== false;
+      const parsed = this._parseFavorites(input.value);
+      const allowed = admin && !!entity && online && !this._pending;
+      input.disabled = !admin || !entity;
+      save.disabled = !allowed || !!parsed.error;
+      status.textContent = !admin ? "An administrator can change favorite positions."
+        : !entity ? "Calibrate a seat first so the covers exist."
+          : parsed.error ? parsed.error
+            : this._favoritesMessage || "Saved to the All seats cover and every calibrated seat cover.";
+    }
+    async _saveFavorites() {
+      const input = this.shadowRoot.getElementById("favorites-input");
+      const parsed = this._parseFavorites(input.value);
+      if (parsed.error || !this._favoritesEntity() || this._pending || !this._hass?.user?.is_admin) return;
+      const device = this._config.device_id;
+      if (await this._perform("set_favorite_positions", { positions: parsed.positions })) {
+        if (this._config.device_id !== device) return;
+        this._favoritesDirty = false;
+        input.value = parsed.positions.join(", ");
+        // Leave _favoritesKey alone: the cover's attribute catches up on its own and then
+        // re-syncs the field to the same values.
+        this._favoritesMessage = "Saved: " + parsed.positions.map((value) => value + "%").join(", ");
+        this._update();
+      }
     }
     _canPosition(section) {
       return this._ready() && this._mode() === "jog" && !this._selectionBusy() &&
@@ -711,6 +775,7 @@
       this._updatePositions();
       this._updateGuide();
       this._updateMapping();
+      this._updateFavorites();
       this.shadowRoot.getElementById("help").textContent = help;
       this.shadowRoot.getElementById("error").textContent = this._error || attributes.hold_error || (attributes.calibration_error ? "Guided calibration ended without saving measurements. Start again." : "");
     }
