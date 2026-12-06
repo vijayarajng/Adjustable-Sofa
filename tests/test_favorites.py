@@ -50,10 +50,22 @@ class FavoritesFromOptions(unittest.TestCase):
                 self.assertIsNone(favorites.favorites_from_options(options))
 
     def test_unusable_values_return_none_instead_of_raising(self):
-        for stored in ("0,55", 5, [], [200], ["x"], [1, 2, 3, 4, 5, 6, 7]):
+        for stored in ("0,55", 5, [], ["x"], [None, True]):
             with self.subTest(stored=stored):
                 options = {"cover": {"favorite_positions": stored}}
                 self.assertIsNone(favorites.favorites_from_options(options))
+
+    def test_reads_like_the_home_assistant_frontend(self):
+        # The more-info dialog stores any count and non-whole values.
+        cases = [
+            ([1, 2, 3, 4, 5, 6, 7, 8], (1, 2, 3, 4, 5, 6, 7, 8)),
+            ([0, 55.5, 90.0, 100], (0, 55.5, 90, 100)),
+            ([-5, 200, 40, 40, "x"], (0, 100, 40)),
+        ]
+        for stored, expected in cases:
+            with self.subTest(stored=stored):
+                options = {"cover": {"favorite_positions": stored}}
+                self.assertEqual(favorites.favorites_from_options(options), expected)
 
     def test_non_mapping_cover_options_return_none(self):
         self.assertIsNone(favorites.favorites_from_options({"cover": "nope"}))

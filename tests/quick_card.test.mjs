@@ -228,8 +228,10 @@ test("individual seats open in a modal pop-up and start closed", async () => {
   toggle.click();
   assert.equal(scrim.hidden, false);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
-  const dialog = scrim.querySelector("[role=dialog]");
-  assert.equal(dialog.getAttribute("aria-modal"), "true");
+  assert.equal(scrim.tagName, "DIALOG");
+  assert.equal(scrim.getAttribute("aria-modal"), "true");
+  assert.ok(scrim.hasAttribute("open"));
+  const dialog = scrim.querySelector(".dialog");
   assert.equal(dialog.querySelector("h3").textContent, "Individual seats");
   assert.deepEqual([...dialog.querySelectorAll(".title")].map((t) => t.textContent), ["Left", "Middle", "Right"]);
 });
@@ -249,7 +251,7 @@ test("the pop-up closes with its close button, Escape, or a backdrop tap", async
   assert.equal(scrim.hidden, true);
 
   toggle.click();
-  scrim.querySelector("[role=dialog]").click();
+  scrim.querySelector(".dialog").click();
   assert.equal(scrim.hidden, false, "taps inside the dialog must not close it");
   scrim.click();
   assert.equal(scrim.hidden, true);
@@ -295,7 +297,7 @@ test("seat controls inside the pop-up still act on and reflect their covers", as
   const hass = makeHass(THREE, states);
   const card = await mount(window, {}, hass);
   buttonByText(card.shadowRoot, "Individual seats").click();
-  const middle = card.shadowRoot.querySelectorAll("[role=dialog] .block")[1];
+  const middle = card.shadowRoot.querySelectorAll(".scrim .block")[1];
   buttonByText(middle, "55%").click();
   await flush();
   same(hass.calls, [["cover", "set_cover_position", { entity_id: "cover.sofa_middle", position: 55 }]]);
@@ -439,7 +441,7 @@ test("covers without usable favorites fall back to Home Assistant's defaults", a
     "cover.sofa_all_seats": { state: "open", attributes: { current_position: 55 } },
     "cover.sofa_left": cover("open", 0, null),
     "cover.sofa_middle": cover("open", 90, []),
-    "cover.sofa_right": cover("open", 100, ["x", 500]),
+    "cover.sofa_right": cover("open", 100, ["x", "50", null]),
   };
   const card = await mount(window, {}, makeHass(THREE, states));
   for (const block of blocks(card)) same(presetLabels(block), ["0%", "25%", "75%", "100%"]);
@@ -480,4 +482,59 @@ test("the seats pop-up stays open when favorites change underneath it", async ()
   assert.equal(scrims.length, 1);
   assert.equal(scrims[0].hidden, false);
   same(presetLabels(scrims[0].querySelectorAll(".block")[2]), ["100%"]);
+});
+
+test("seats without their own favorites use the All seats favorites", async () => {
+  const window = load();
+  const states = {
+    ...DEFAULT_STATES(),
+    "cover.sofa_all_seats": cover("open", 55, [0, 40, 90, 100]),
+    "cover.sofa_left": { state: "open", attributes: { current_position: 0 } },
+    "cover.sofa_middle": cover("open", 90, null),
+    "cover.sofa_right": cover("open", 100, [10, 20]),
+  };
+  const card = await mount(window, {}, makeHass(THREE, states));
+  const [all, left, middle, right] = blocks(card);
+  same(presetLabels(all), ["0%", "40%", "90%", "100%"]);
+  same(presetLabels(left), ["0%", "40%", "90%", "100%"]);
+  same(presetLabels(middle), ["0%", "40%", "90%", "100%"]);
+  same(presetLabels(right), ["10%", "20%"]);
+});
+
+test("favorites are read like Home Assistant: any count, non-whole values, clamped", async () => {
+  const window = load();
+  const { AdjustableSofaFavoritePresets: read } = window;
+  same(read([0, 12.5, 40, 40, 150, -3, "x"]), [0, 12.5, 40, 100]);
+  same(read([]), null);
+  same(read(undefined), null);
+  const states = { ...DEFAULT_STATES(), "cover.sofa_all_seats": cover("open", 55, [0, 10, 20, 30, 40, 50, 60, 70]) };
+  const card = await mount(window, { show_seats: false }, makeHass(THREE, states));
+  const row = blocks(card)[0].querySelector(".presets");
+  same(presetLabels(blocks(card)[0]), ["0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%"]);
+  assert.equal(row.style.getPropertyValue("--preset-columns"), "4");
+});
+
+test("the browser's own Escape handling on the dialog keeps the card in step", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const scrim = card.shadowRoot.querySelector(".scrim");
+  const toggle = buttonByText(card.shadowRoot, "Individual seats");
+  toggle.click();
+  const cancel = new window.Event("cancel", { cancelable: true });
+  scrim.dispatchEvent(cancel);
+  assert.equal(cancel.defaultPrevented, true);
+  assert.equal(scrim.hidden, true);
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+});
+
+test("opening more-info from the pop-up closes the pop-up first", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const seen = [];
+  card.addEventListener("hass-more-info", (event) => seen.push(event.detail.entityId));
+  buttonByText(card.shadowRoot, "Individual seats").click();
+  const scrim = card.shadowRoot.querySelector(".scrim");
+  scrim.querySelectorAll(".block")[0].querySelector(".head").click();
+  same(seen, ["cover.sofa_left"]);
+  assert.equal(scrim.hidden, true);
 });

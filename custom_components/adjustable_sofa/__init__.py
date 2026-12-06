@@ -128,7 +128,7 @@ def device_entities(hass: HomeAssistant, runtime: SofaRuntime) -> dict[str, Any]
     }
 
 
-def cover_favorites(hass: HomeAssistant, entity_id: str) -> tuple[int, ...] | None:
+def cover_favorites(hass: HomeAssistant, entity_id: str) -> tuple[int | float, ...] | None:
     """A cover's native favorite positions from the entity registry, if stored."""
     entry = er.async_get(hass).async_get(entity_id)
     return favorites_from_options(entry.options.get("cover")) if entry is not None else None
@@ -302,10 +302,17 @@ def _register_services(hass: HomeAssistant) -> None:
                     raise SofaError("unauthorized")
             override = call.data.get("presets")
 
-            def presets_for(entity_id: str) -> tuple[int, ...] | list[int]:
+            all_seats = entities["all_seats_entity"]
+
+            def presets_for(entity_id: str) -> tuple[int | float, ...] | list[int]:
                 if override:
                     return override
-                return cover_favorites(hass, entity_id) or DEFAULT_FAVORITE_POSITIONS
+                # A seat without its own favorites uses the All seats favorites, like the card.
+                return (
+                    cover_favorites(hass, entity_id)
+                    or (cover_favorites(hass, all_seats) if all_seats else None)
+                    or DEFAULT_FAVORITE_POSITIONS
+                )
 
             try:
                 card = build_dashboard(

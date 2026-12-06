@@ -6,6 +6,7 @@ them from there. Pure functions with no Home Assistant imports, so they can be
 tested on their own.
 """
 
+import math
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -35,18 +36,30 @@ def normalize_favorites(values: Iterable[object]) -> tuple[int, ...]:
     return tuple(positions)
 
 
-def favorites_from_options(options: Mapping[str, Any] | None) -> tuple[int, ...] | None:
-    """Read stored favorites from registry options; None when unset or unusable."""
+def favorites_from_options(
+    options: Mapping[str, Any] | None,
+) -> tuple[int | float, ...] | None:
+    """Read stored favorites from registry options; None when unset or unusable.
+
+    Reads them the way Home Assistant's frontend does: any number of numeric
+    values, clamped to 0-100, duplicates dropped. The more-info dialog allows
+    more than six and non-whole values, so those must still be shown.
+    """
     cover = (options or {}).get(COVER_OPTIONS_DOMAIN)
     if not isinstance(cover, Mapping):
         return None
     stored = cover.get(FAVORITE_KEY)
     if not isinstance(stored, (list, tuple)):
         return None
-    try:
-        return normalize_favorites(stored)
-    except ValueError:
-        return None
+    positions: list[int | float] = []
+    for item in stored:
+        if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(item):
+            continue
+        number = min(100.0, max(0.0, float(item)))
+        value = int(number) if number.is_integer() else number
+        if value not in positions:
+            positions.append(value)
+    return tuple(positions) or None
 
 
 def cover_options_with_favorites(

@@ -1,4 +1,4 @@
-/* Adjustable Sofa 0.12.0. No libraries or extracted companion-app code. */
+/* Adjustable Sofa 0.12.1. No libraries or extracted companion-app code. */
 (() => {
   class HoldGesture {
     constructor(request, options = {}) {
@@ -502,7 +502,7 @@
       const stored = entity ? this._hass.states[entity].attributes.favorite_positions : undefined;
       const key = JSON.stringify(stored ?? null);
       if (!this._favoritesDirty && key !== this._favoritesKey) {
-        input.value = quickPresets(stored).join(", ");
+        input.value = (favoritePresets(stored) || QUICK_DEFAULT_PRESETS).join(", ");
         this._favoritesKey = key;
       }
       const admin = !!this._hass?.user?.is_admin;
@@ -848,6 +848,19 @@
     return presets.length ? presets.slice(0, 6) : QUICK_DEFAULT_PRESETS.slice();
   }
   globalThis.AdjustableSofaQuickPresets = quickPresets;
+  // Read a cover's favorite_positions the way Home Assistant's frontend does: any count,
+  // non-whole values allowed, clamped to 0-100. Null when there is nothing usable.
+  function favoritePresets(value) {
+    if (!Array.isArray(value)) return null;
+    const presets = [];
+    for (const item of value) {
+      if (typeof item !== "number" || !Number.isFinite(item)) continue;
+      const number = Math.min(100, Math.max(0, item));
+      if (!presets.includes(number)) presets.push(number);
+    }
+    return presets.length ? presets : null;
+  }
+  globalThis.AdjustableSofaFavoritePresets = favoritePresets;
 
   function quickEl(tag, props = {}, ...children) {
     const node = document.createElement(tag);
@@ -882,10 +895,14 @@
         "button:disabled{opacity:.45;cursor:default}button.active{background:var(--primary-color);color:var(--text-primary-color);border-color:var(--primary-color)}button.stop{color:var(--error-color)}",
         ".block{display:grid;gap:8px;padding:8px 0}.block+.block{border-top:1px solid var(--divider-color)}",
         ".head{display:flex;align-items:center;gap:12px;text-align:left;border:0;background:none;padding:4px;min-height:48px;width:100%}.head .title{flex:1;font-size:16px;font-weight:500}.head .state{color:var(--secondary-text-color);font-size:14px}",
-        ".presets,.actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.actions button,.toolbar button{display:flex;align-items:center;justify-content:center;gap:6px}",
+        ".presets{display:grid;grid-template-columns:repeat(var(--preset-columns,4),minmax(0,1fr));gap:8px}.actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.actions button,.toolbar button{display:flex;align-items:center;justify-content:center;gap:6px}",
         ".toolbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid var(--divider-color)}.toolbar button:only-child{grid-column:1/-1}",
-        ".scrim{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.5)}.scrim[hidden]{display:none}",
-        ".dialog{box-sizing:border-box;width:min(420px,100%);max-height:100%;overflow:auto;padding:16px;border-radius:var(--ha-card-border-radius,12px);background:var(--ha-card-background,var(--card-background-color,var(--ha-color-surface-default,#fff)));color:var(--primary-text-color);box-shadow:0 8px 24px rgba(0,0,0,.3)}",
+        // The pop-up is a modal <dialog> in the browser's top layer, so dashboard cards that
+        // use transforms or backdrop filters cannot clip or reposition it.
+        ".scrim{position:fixed;inset:0;z-index:10;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;padding:16px;color:inherit;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}",
+        ".scrim[hidden],.scrim:not([open]){display:none}.scrim::backdrop{background:transparent}",
+        // Translucent "glass" themes make the card background see-through; paint it over a solid base.
+        ".dialog{box-sizing:border-box;width:min(420px,100%);max-height:100%;overflow:auto;padding:16px;border-radius:var(--ha-card-border-radius,12px);background-color:var(--primary-background-color,#fafafa);background-image:linear-gradient(var(--ha-card-background,var(--card-background-color,transparent)),var(--ha-card-background,var(--card-background-color,transparent)));color:var(--primary-text-color);box-shadow:0 8px 24px rgba(0,0,0,.3)}",
         ".dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}.dialog-head h3{margin:0;font:inherit;font-size:18px;font-weight:500}",
         "p{margin:6px 0;font-size:13px;line-height:1.4;color:var(--secondary-text-color)}p:empty{display:none}p.error{color:var(--error-color)}",
         "</style><ha-card><div id='content'></div><p id='status' role='status' aria-live='polite'></p></ha-card>",
@@ -935,7 +952,11 @@
     }
     _presetsFor(entity) {
       if (this._config.presets) return this._config.presets;
-      return quickPresets(this._hass?.states[entity]?.attributes.favorite_positions);
+      const favorites = (id) => favoritePresets(this._hass?.states[id]?.attributes.favorite_positions);
+      // A seat without favorites of its own uses the All seats favorites.
+      const allSeats = this._info?.all_seats_entity;
+      return favorites(entity) || (allSeats && allSeats !== entity ? favorites(allSeats) : null) ||
+        QUICK_DEFAULT_PRESETS.slice();
     }
     _coverEntities() {
       const seats = Array.isArray(this._info?.seats) ? this._info.seats : [];
@@ -960,7 +981,10 @@
         quickEl("ha-icon", { icon }), quickEl("span", { class: "title", text: title }), block.state);
       block.head.onclick = () => this._moreInfo(entity);
       const presets = quickEl("div", { class: "presets", role: "group", "aria-label": title + " preset positions" });
-      block.presets = this._presetsFor(entity).map((value) => {
+      const values = this._presetsFor(entity);
+      // Up to four buttons fit on one row; more wrap onto two balanced rows.
+      presets.style.setProperty("--preset-columns", String(values.length <= 4 ? values.length : Math.ceil(values.length / 2)));
+      block.presets = values.map((value) => {
         const button = quickEl("button", { type: "button", text: value + "%", "aria-label": title + " " + value + " percent" });
         button.onclick = () => this._call("cover", "set_cover_position", { entity_id: entity, position: value });
         presets.append(button);
@@ -1013,16 +1037,18 @@
       }
     }
     _buildSeatsPopup(seats) {
-      const scrim = quickEl("div", { class: "scrim", hidden: "" });
+      const scrim = quickEl("dialog", { class: "scrim", hidden: "", "aria-modal": "true", "aria-labelledby": "seats-title" });
       const close = quickEl("button", { type: "button", class: "close", "aria-label": "Close individual seats" },
         quickEl("ha-icon", { icon: "mdi:close" }));
       close.onclick = () => this._closeSeats();
-      const dialog = quickEl("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "seats-title" },
+      const dialog = quickEl("div", { class: "dialog" },
         quickEl("div", { class: "dialog-head" }, quickEl("h3", { id: "seats-title", text: "Individual seats" }), close));
       for (const seat of seats) dialog.append(this._block(seat.entity_id, seat.name, "mdi:seat-outline"));
       scrim.append(dialog);
       scrim.addEventListener("click", (event) => { if (event.target === scrim) this._closeSeats(); });
       scrim.addEventListener("keydown", (event) => this._popupKey(event, dialog));
+      // The browser closes a modal dialog on Escape by itself; keep our state in step.
+      scrim.addEventListener("cancel", (event) => { event.preventDefault(); this._closeSeats(); });
       this.shadowRoot.append(scrim);
       this._scrim = scrim;
     }
@@ -1076,7 +1102,7 @@
           : moving ? (state.state === "opening" ? "Opening…" : "Closing…")
           : position === null ? "Position unknown" : position + "%";
         for (const { value, button } of block.presets) {
-          const active = available && !moving && position === value;
+          const active = available && !moving && position === Math.round(value);
           button.disabled = !available;
           button.classList.toggle("active", active);
           button.setAttribute("aria-pressed", String(active));
@@ -1096,10 +1122,20 @@
       if (this._seatsButton) {
         this._seatsButton.classList.toggle("active", this._seatsOpen);
         this._seatsButton.setAttribute("aria-expanded", String(this._seatsOpen));
-        this._scrim.hidden = !this._seatsOpen;
+        this._showPopup(this._seatsOpen);
       }
     }
+    _showPopup(open) {
+      const scrim = this._scrim;
+      if (!scrim) return;
+      scrim.hidden = !open;
+      if (typeof scrim.showModal !== "function") scrim.toggleAttribute("open", open);
+      else if (open && !scrim.open && scrim.isConnected) scrim.showModal();
+      else if (!open && scrim.open) scrim.close();
+    }
     _moreInfo(entityId) {
+      // Close the pop-up first so it cannot sit above Home Assistant's more-info dialog.
+      this._closeSeats();
       this.dispatchEvent(new CustomEvent("hass-more-info", { detail: { entityId }, bubbles: true, composed: true }));
     }
     _toggleConnection() {

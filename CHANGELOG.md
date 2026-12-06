@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.12.1
+
+Fix the Individual seats pop-up showing the dashboard through it on translucent themes:
+it is now a native modal dialog above the dashboard, over a blurred backdrop, with a
+solid base under the card colour. Opening a seat's details closes the pop-up first.
+
+Read favorite positions the way Home Assistant's own dialog does, so favorites set there
+show on the card: any number of positions, non-whole values and out-of-range values
+clamped to 0-100. A seat with no favorites of its own uses the All seats favorites.
+More than four presets wrap onto two rows. Generated dashboard YAML follows the same
+rules.
+
 ## 0.12.0
 
 Add an Adjustable Sofa Quick Controls card with preset positions (each cover's native

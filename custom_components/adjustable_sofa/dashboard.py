@@ -8,8 +8,13 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 
+def _preset_columns(count: int) -> int:
+    """Up to four buttons fit on one row; more wrap onto two balanced rows."""
+    return count if count <= 4 else -(-count // 2)
+
+
 def _controls(
-    entity_id: str, name: str, icon: str, presets: Sequence[int]
+    entity_id: str, name: str, icon: str, presets: Sequence[int | float]
 ) -> dict[str, Any]:
     """A cover tile with slider and Open/Close, plus one button per preset."""
     return {
@@ -25,7 +30,7 @@ def _controls(
             },
             {
                 "type": "grid",
-                "columns": len(presets),
+                "columns": _preset_columns(len(presets)),
                 "square": False,
                 "cards": [
                     {
