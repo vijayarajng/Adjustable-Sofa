@@ -677,12 +677,18 @@ See VALIDATION.txt, PROTOCOL.md and NOTICE for evidence and limitations.
 Removal affects only this integration entry and its adjustable_sofa folder.
 
 Development:
-  uv sync --extra dev
-  uv run python -m pytest -q
-  uv run ruff check custom_components tests
-  uv run pyright
-  node --test tests/frontend.test.cjs
+  python3 -m unittest discover -s tests -v      # dashboard YAML builder
+  cd tests && npm install && npm test           # Quick controls card (jsdom)
 
-A fresh development environment needs network access for dependencies. Runtime
-BLE libraries come from HA's Bluetooth dependency; no shared Bluetooth versions
-are pinned/upgraded here. The card ships as one small unbundled JavaScript file.
+Runtime BLE libraries come from HA's Bluetooth dependency; no shared Bluetooth
+versions are pinned or upgraded here. The cards ship as unbundled JavaScript files.
+
+## Credits
+
+This integration is adapted in part from
+[kristofferR/ha-adjustable-bed](https://github.com/kristofferR/ha-adjustable-bed)
+(MIT License, Copyright (c) 2026 kristofferR), which is the source of the
+cancellation-settling helper and the dashboard resource registration approach.
+The GS protocol, the sofa controller and both cards are original to this project.
+The calibration guide and position estimator were informed by that project's
+design, without copying its code. See NOTICE for the file-by-file attribution.

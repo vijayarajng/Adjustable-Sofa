@@ -1,40 +1,46 @@
 Adjustable Sofa 0.11.0 is an independent local integration.
 
-The GS protocol codec and source vectors are carried forward from the local
-GS prototype written during this conversation, based on static WeChat package
-inspection and read-only GATT discovery. No extracted app code is executed.
+Upstream credit: ha-adjustable-bed
+  Project:   https://github.com/kristofferR/ha-adjustable-bed
+  Author:    kristofferR
+  License:   MIT, Copyright (c) 2026 kristofferR (retained in LICENSE)
+  Reviewed:  base commit 70cad03ce851e886890be63b3e339bbc7be800ce
 
-The cancellation-settling pattern is adapted from ha-adjustable-bed's
-beds/cancellation.py (base commit 70cad03ce851e886890be63b3e339bbc7be800ce),
-Copyright (c) 2026 kristofferR, MIT. The MIT notice is retained in LICENSE.
-No Adjustable Bed modules, frontend, configuration entries or runtime services
-are required or included. The sole reference to that domain in production code
-is a read-only address collision check; it never modifies the other integration.
+Code adapted from that project:
+- controller.py, `_settled`: adapted from custom_components/adjustable_bed/beds/
+  cancellation.py `settled()`. It finishes a submitted write or release before
+  cancellation can release the wire lane. The eager-start and cancel-observer
+  options were removed because this integration does not need them.
+- frontend.py: serving the card and registering it with the frontend and Lovelace
+  follows custom_components/adjustable_bed/frontend.py. That covers the module URL,
+  creating or updating the Lovelace resource, deleting duplicate resources, and the
+  frontend and Lovelace loading hooks. The code was rewritten for the Adjustable
+  Sofa card. The stale-URL loader view was not carried over.
+- Home Assistant API boilerplate (imports, the config-flow bluetooth lookup,
+  NumberEntity and similar) matches upstream because both use the same Home
+  Assistant APIs. It is not copied logic.
 
-This package is prepared for local review and offline testing. It is not a
-formal clean-room audit, published release, endorsement or upstream contribution.
+Design influences, with no code copied:
+- The Adjustable Bed estimator informed the separate direction times, references
+  and trust rules in position estimation. The linear elapsed-time/full-travel
+  calculation is standard.
+- The reviewed Adjustable Bed flow informed the user-facing sequence of guided
+  calibration. GS movement stays on the existing leased Jog sender.
 
+Original to this integration:
+- The GS protocol codec and source vectors. They are carried forward from the
+  local GS prototype written during this conversation, based on static WeChat
+  package inspection and read-only GATT discovery. No extracted app code is
+  executed.
+- The dashboard card (adjustable-sofa-card.js and the Quick controls card), which
+  has no third-party frontend libraries or extracted companion-app JavaScript.
+- The One-touch and Jog behavior, based on the user's confirmed original-control
+  observations.
 
-The 0.11.0 dashboard card is original integration code with no third-party
-frontend libraries or extracted companion-app JavaScript. One-touch behavior
-is based on the user’s confirmed original-control observations. Mode writing
-uses the statically verified setting register with read-after-write verification.
+No Adjustable Bed modules, frontend, configuration entries or runtime services are
+required or included. The sole reference to that domain in production code is a
+read-only address collision check; it never modifies the other integration.
 
-Travel-time position estimation uses original integration code and the standard
-linear elapsed-time/full-travel calculation. The reviewed Adjustable Bed
-estimator informed behavior (separate direction times, references and trust),
-but no Adjustable Bed module is imported or required. All GS bytes still use
-the existing statically verified Jog state/release protocol.
-
-The 0.11.0 guide is original integration code. The reviewed Adjustable Bed flow
-informed its user-facing sequence, while GS movement stays on the existing
-leased Jog sender. No Adjustable Bed modules or extracted app code are executed.
-
-The 0.11.0 One-touch guide uses the existing native button-pulse sender and the
-user-reported global interruption semantics. Endpoint taps only record elapsed
-time. No motor-state feedback, guaranteed One-touch stop or native target
-position command is inferred. Physical calibration has not been performed.
-
-The 0.11.0 dashboard loading path follows the reviewed MIT-licensed Adjustable
-Bed frontend lifecycle/resource registration approach. The MIT notice remains
-in LICENSE. No Adjustable Bed modules are imported or modified.
+This package is prepared for local review and offline testing. It is not a formal
+clean-room audit, published release, endorsement or upstream contribution.
+Physical calibration has not been performed.
