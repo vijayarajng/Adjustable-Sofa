@@ -212,18 +212,103 @@ test("connection button reflects and toggles the switch", async () => {
   ]);
 });
 
-test("individual seats start collapsed and toggle open", async () => {
+test("individual seats open in a modal pop-up and start closed", async () => {
   const window = load();
   const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
-  const seats = card.shadowRoot.querySelector(".seats");
+  const scrim = card.shadowRoot.querySelector(".scrim");
   const toggle = buttonByText(card.shadowRoot, "Individual seats");
-  assert.equal(seats.hidden, true);
+  assert.equal(scrim.hidden, true);
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   toggle.click();
-  assert.equal(seats.hidden, false);
+  assert.equal(scrim.hidden, false);
   assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  const dialog = scrim.querySelector("[role=dialog]");
+  assert.equal(dialog.getAttribute("aria-modal"), "true");
+  assert.equal(dialog.querySelector("h3").textContent, "Individual seats");
+  assert.deepEqual([...dialog.querySelectorAll(".title")].map((t) => t.textContent), ["Left", "Middle", "Right"]);
+});
+
+test("the pop-up closes with its close button, Escape, or a backdrop tap", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const scrim = card.shadowRoot.querySelector(".scrim");
+  const toggle = buttonByText(card.shadowRoot, "Individual seats");
   toggle.click();
-  assert.equal(seats.hidden, true);
+  scrim.querySelector(".close").click();
+  assert.equal(scrim.hidden, true);
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+
+  toggle.click();
+  scrim.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  assert.equal(scrim.hidden, true);
+
+  toggle.click();
+  scrim.querySelector("[role=dialog]").click();
+  assert.equal(scrim.hidden, false, "taps inside the dialog must not close it");
+  scrim.click();
+  assert.equal(scrim.hidden, true);
+});
+
+test("the toggle button closes the pop-up it opened", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const scrim = card.shadowRoot.querySelector(".scrim");
+  const toggle = buttonByText(card.shadowRoot, "Individual seats");
+  toggle.click();
+  assert.equal(scrim.hidden, false);
+  toggle.click();
+  assert.equal(scrim.hidden, true);
+});
+
+test("focus moves into the pop-up on open and returns to the toggle on close", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const toggle = buttonByText(card.shadowRoot, "Individual seats");
+  toggle.click();
+  assert.equal(card.shadowRoot.activeElement.getAttribute("aria-label"), "Close individual seats");
+  card.shadowRoot.querySelector(".scrim").querySelector(".close").click();
+  assert.equal(card.shadowRoot.activeElement, toggle);
+});
+
+test("Tab keeps keyboard focus inside the pop-up", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const scrim = card.shadowRoot.querySelector(".scrim");
+  buttonByText(card.shadowRoot, "Individual seats").click();
+  const items = [...scrim.querySelectorAll("button:not([disabled])")];
+  items.at(-1).focus();
+  scrim.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab" }));
+  assert.equal(card.shadowRoot.activeElement, items[0]);
+  scrim.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab", shiftKey: true }));
+  assert.equal(card.shadowRoot.activeElement, items.at(-1));
+});
+
+test("seat controls inside the pop-up still act on and reflect their covers", async () => {
+  const window = load();
+  const states = DEFAULT_STATES();
+  const hass = makeHass(THREE, states);
+  const card = await mount(window, {}, hass);
+  buttonByText(card.shadowRoot, "Individual seats").click();
+  const middle = card.shadowRoot.querySelectorAll("[role=dialog] .block")[1];
+  buttonByText(middle, "55%").click();
+  await flush();
+  same(hass.calls, [["cover", "set_cover_position", { entity_id: "cover.sofa_middle", position: 55 }]]);
+
+  states["cover.sofa_middle"] = cover("open", 55);
+  card.hass = { ...hass, states };
+  assert.equal(middle.querySelector(".state").textContent, "55%");
+  assert.ok(buttonByText(middle, "55%").classList.contains("active"));
+});
+
+test("the pop-up is closed after changing the device", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  buttonByText(card.shadowRoot, "Individual seats").click();
+  card.setConfig({ device_id: "dev2" });
+  await flush();
+  const scrims = card.shadowRoot.querySelectorAll(".scrim");
+  assert.equal(scrims.length, 1, "exactly one pop-up after reloading");
+  assert.equal(scrims[0].hidden, true);
 });
 
 test("show_seats false removes the seats section", async () => {

@@ -91,8 +91,9 @@ other add-on is not required. It shows:
 - **All seats**: current position, preset buttons (0%, 55%, 90%, 100% by default)
   and Open / Stop / Close.
 - **Connection**: connect or disconnect with one tap.
-- **Individual seats** (collapsed): the same controls for each calibrated seat, in
-  your mapped physical order. The number of seats follows your sofa (1–4).
+- **Individual seats** (a button that opens a pop-up): the same controls for each
+  calibrated seat, in your mapped physical order. The number of seats follows your
+  sofa (1–4). Close the pop-up with its close button, Escape, or a tap outside it.
 
 Add it with Edit dashboard > Add card > **Adjustable Sofa Quick Controls**, then
 choose your sofa. Entities are found automatically. Or use YAML (the visual editor is
@@ -129,8 +130,9 @@ data:
 Copy the `yaml` value from the response into Add card > Manual. It builds one stack of
 standard Tile cards (position slider and Open/Close/Stop) with a row of preset Button
 cards, a Connection toggle, and one section per calibrated seat. It sends no sofa
-commands. Home Assistant has no built-in pop-up, so individual seats are listed in the
-card rather than opening separately. The YAML is a snapshot: run the action again if
+commands. Home Assistant's standard cards cannot open a pop-up on their own, so
+individual seats are listed inline in this YAML. The Quick controls card above does
+open them in a pop-up. The YAML is a snapshot: run the action again if
 you rename entities, change the seat mapping, or calibrate more seats.
 
 ## Compact card and theme

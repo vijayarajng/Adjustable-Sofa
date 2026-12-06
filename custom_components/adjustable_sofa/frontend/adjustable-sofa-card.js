@@ -807,7 +807,7 @@
       this._blocks = [];
       this._connection = null;
       this._seatsButton = null;
-      this._seatsEl = null;
+      this._scrim = null;
       this.shadowRoot.innerHTML = [
         "<style>",
         ":host{display:block;color:var(--primary-text-color);font-family:var(--ha-font-family-body,var(--primary-font-family,inherit))}ha-card{display:block;padding:12px}",
@@ -817,19 +817,22 @@
         ".head{display:flex;align-items:center;gap:12px;text-align:left;border:0;background:none;padding:4px;min-height:48px;width:100%}.head .title{flex:1;font-size:16px;font-weight:500}.head .state{color:var(--secondary-text-color);font-size:14px}",
         ".presets,.actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.actions button,.toolbar button{display:flex;align-items:center;justify-content:center;gap:6px}",
         ".toolbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid var(--divider-color)}.toolbar button:only-child{grid-column:1/-1}",
-        ".seats[hidden]{display:none}.seats{padding-top:4px}",
+        ".scrim{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(0,0,0,.5)}.scrim[hidden]{display:none}",
+        ".dialog{box-sizing:border-box;width:min(420px,100%);max-height:100%;overflow:auto;padding:16px;border-radius:var(--ha-card-border-radius,12px);background:var(--ha-card-background,var(--card-background-color,var(--ha-color-surface-default,#fff)));color:var(--primary-text-color);box-shadow:0 8px 24px rgba(0,0,0,.3)}",
+        ".dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}.dialog-head h3{margin:0;font:inherit;font-size:18px;font-weight:500}",
         "p{margin:6px 0;font-size:13px;line-height:1.4;color:var(--secondary-text-color)}p:empty{display:none}p.error{color:var(--error-color)}",
         "</style><ha-card><div id='content'></div><p id='status' role='status' aria-live='polite'></p></ha-card>",
       ].join("");
     }
     static getConfigElement() { return document.createElement("adjustable-sofa-quick-card-editor"); }
     static getStubConfig() { return { device_id: "", name: "All seats", presets: QUICK_DEFAULT_PRESETS.slice() }; }
-    getCardSize() { return 4 + (this._seatsOpen ? 3 * (this._info?.seats?.length || 0) : 0); }
+    getCardSize() { return 4; }
     getGridOptions() { return { columns: 12, rows: "auto" }; }
     setConfig(config) {
       if (!config || typeof config !== "object") throw new Error("Invalid configuration");
       this._config = { ...config, presets: quickPresets(config.presets) };
       this._info = null;
+      this._seatsOpen = false;
       this._error = "";
       this._retryAt = 0;
       this._build();
@@ -900,7 +903,8 @@
       this._blocks = [];
       this._connection = null;
       this._seatsButton = null;
-      this._seatsEl = null;
+      this._scrim?.remove();
+      this._scrim = null;
       if (!this._config.device_id || !this._info) return;
       const seats = Array.isArray(this._info.seats) ? this._info.seats : [];
       if (this._info.all_seats_entity) {
@@ -913,20 +917,60 @@
       toolbar.append(this._connection);
       const showSeats = this._config.show_seats !== false && seats.length > 1;
       if (showSeats) {
-        this._seatsButton = this._action("mdi:seat-outline", "Individual seats", () => {
-          this._seatsOpen = !this._seatsOpen;
-          this._update();
-        });
+        this._seatsButton = this._action("mdi:seat-outline", "Individual seats", () =>
+          this._seatsOpen ? this._closeSeats() : this._openSeats());
         toolbar.append(this._seatsButton);
       }
       content.append(toolbar);
-      if (showSeats) {
-        this._seatsEl = quickEl("div", { class: "seats" });
-        for (const seat of seats) this._seatsEl.append(this._block(seat.entity_id, seat.name, "mdi:seat-outline"));
-        content.append(this._seatsEl);
-      }
+      if (showSeats) this._buildSeatsPopup(seats);
       if (!this._blocks.length) {
         content.append(quickEl("p", { text: "No calibrated seats yet. Calibrate each seat in the Adjustable Sofa card to enable position controls." }));
+      }
+    }
+    _buildSeatsPopup(seats) {
+      const scrim = quickEl("div", { class: "scrim", hidden: "" });
+      const close = quickEl("button", { type: "button", class: "close", "aria-label": "Close individual seats" },
+        quickEl("ha-icon", { icon: "mdi:close" }));
+      close.onclick = () => this._closeSeats();
+      const dialog = quickEl("div", { class: "dialog", role: "dialog", "aria-modal": "true", "aria-labelledby": "seats-title" },
+        quickEl("div", { class: "dialog-head" }, quickEl("h3", { id: "seats-title", text: "Individual seats" }), close));
+      for (const seat of seats) dialog.append(this._block(seat.entity_id, seat.name, "mdi:seat-outline"));
+      scrim.append(dialog);
+      scrim.addEventListener("click", (event) => { if (event.target === scrim) this._closeSeats(); });
+      scrim.addEventListener("keydown", (event) => this._popupKey(event, dialog));
+      this.shadowRoot.append(scrim);
+      this._scrim = scrim;
+    }
+    _openSeats() {
+      this._seatsOpen = true;
+      this._update();
+      this._scrim?.querySelector(".close")?.focus();
+    }
+    _closeSeats() {
+      if (!this._seatsOpen) return;
+      this._seatsOpen = false;
+      this._update();
+      this._seatsButton?.focus();
+    }
+    _popupKey(event, dialog) {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        this._closeSeats();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      // Keep keyboard focus inside the pop-up while it is open.
+      const items = [...dialog.querySelectorAll("button:not([disabled])")];
+      if (!items.length) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = this.shadowRoot.activeElement;
+      if (event.shiftKey && (active === first || !dialog.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+        event.preventDefault();
+        first.focus();
       }
     }
     _update() {
@@ -965,7 +1009,7 @@
       if (this._seatsButton) {
         this._seatsButton.classList.toggle("active", this._seatsOpen);
         this._seatsButton.setAttribute("aria-expanded", String(this._seatsOpen));
-        this._seatsEl.hidden = !this._seatsOpen;
+        this._scrim.hidden = !this._seatsOpen;
       }
     }
     _moreInfo(entityId) {

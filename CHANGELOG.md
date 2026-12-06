@@ -3,8 +3,9 @@
 ## Unreleased
 
 Add an Adjustable Sofa Quick Controls card with preset positions (default
-0/55/90/100%), Open/Stop/Close, a Connection button and a collapsed Individual
-seats section. It uses the sofa's own cover entities, follows the configured seat
+0/55/90/100%), Open/Stop/Close, a Connection button and an Individual seats
+pop-up that opens with a button and closes with its close button, Escape or a
+tap outside it. It uses the sofa's own cover entities, follows the configured seat
 count and mapping, and needs no other custom cards. The dashboard info request now
 also returns the all seats and per-seat cover entity IDs.
 
