@@ -3,6 +3,7 @@
   "name": "Adjustable Sofa",
   "after_dependencies": [
     "frontend",
+    "http",
     "lovelace"
   ],
   "bluetooth": [
