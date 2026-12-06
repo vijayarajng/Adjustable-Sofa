@@ -1,8 +1,7 @@
 # Adjustable Sofa
 
 Independent Home Assistant integration for standard GS SF sofas. Uses HA Bluetooth
-routing and existing ESPHome proxies. Its own adjustable_sofa folder, devices,
-entries and actions do not import, replace or require Adjustable Bed.
+routing and existing ESPHome proxies.
 
 Version 0.11.0 adds separate per-seat opening and closing endpoint buffers.
 Configure 0–10 extra seconds for each direction; both default to zero. Only
