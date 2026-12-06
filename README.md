@@ -10,16 +10,43 @@ full 100%/0% runs add the configured buffer, including All seats. Saving extra
 time preserves calibration and position and sends no sofa commands. Intermediate
 positions, native taps/holds and guided calibration retain their existing timing.
 
-## Upgrade / install
+## Install
 
-1. Extract Adjustable-Sofa-0.11.0.zip.
-2. Replace only config/custom_components/adjustable_sofa with the ZIP's
-   custom_components/adjustable_sofa folder. Leave adjustable_bed untouched.
+<!-- ha-marketplace:exclude-start -->
+### HACS (recommended)
+
+[![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=vijayarajng&repository=Adjustable-Sofa&category=integration)
+
+1. In HACS, open the top-right menu > **Custom repositories**, add
+   `https://github.com/vijayarajng/Adjustable-Sofa` with type **Integration**
+   (or use the button above).
+2. Find **Adjustable Sofa** in HACS and select **Download**.
 3. Restart HA and refresh the browser/app dashboard.
-4. Keep the existing entry and Reverse directions ON for the user's sofa.
-   Existing device/entity IDs and action names are preserved.
 
-For a first installation, add Adjustable Sofa from discovery or its integration
+Updates appear in HACS like any other integration. After updating, restart HA and
+refresh the browser/app dashboard. Existing entries, device/entity IDs and action
+names are preserved; keep Reverse directions ON for your sofa.
+
+### Manual (fallback)
+
+Use this if you do not use HACS.
+
+1. Download the Source code ZIP from the
+   [latest release](https://github.com/vijayarajng/Adjustable-Sofa/releases/latest)
+   and extract it.
+2. Copy its `custom_components/adjustable_sofa` folder to
+   `config/custom_components/adjustable_sofa`, replacing any existing copy. Leave
+   adjustable_bed untouched.
+3. Restart HA and refresh the browser/app dashboard.
+4. When upgrading, keep the existing entry and Reverse directions ON for your
+   sofa. Existing device/entity IDs and action names are preserved.
+
+Do not install the same copy through both HACS and a manual copy.
+<!-- ha-marketplace:exclude-end -->
+
+### First setup
+
+After installing, add Adjustable Sofa from discovery or its integration
 picker. Manual address setup needs a visible connectable standard-GS advertisement.
 Close the GS mini-app before connecting. If the same sofa is still enabled in
 Adjustable Bed, disable only that sofa entry there; other beds can stay enabled.
