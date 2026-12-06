@@ -791,3 +791,106 @@ test("a single-seat sofa keeps the sofa icon on the main card", async () => {
   const card = await mount(window, {}, makeHass(info, DEFAULT_STATES()));
   assert.equal(headerIcon(card), "mdi:sofa");
 });
+
+// A stand-in for Home Assistant's content area: partial-panel-resolver in the light DOM,
+// then a panel whose shadow root holds hui-root, whose shadow root holds the card.
+function fakeDashboard(window, left) {
+  const rect = (x) => () => ({ left: x, right: 1024, top: 0, bottom: 768, width: 1024 - x, height: 768, x, y: 0 });
+  const resolver = window.document.createElement("partial-panel-resolver");
+  resolver.style.display = "block";
+  resolver.getBoundingClientRect = rect(left);
+  const panel = window.document.createElement("ha-panel-lovelace");
+  resolver.append(panel);
+  const root = window.document.createElement("hui-root");
+  root.style.display = "block";
+  root.getBoundingClientRect = rect(left);
+  panel.attachShadow({ mode: "open" }).append(root);
+  const view = root.attachShadow({ mode: "open" });
+  window.document.body.append(resolver);
+  return {
+    view,
+    move(x) { resolver.getBoundingClientRect = rect(x); root.getBoundingClientRect = rect(x); },
+  };
+}
+
+async function mountIn(window, parent, hass) {
+  const card = window.document.createElement("adjustable-sofa-quick-card");
+  parent.append(card);
+  card.setConfig({ device_id: "dev1" });
+  card.hass = hass;
+  await flush();
+  return card;
+}
+
+const insetOf = (card) => card.shadowRoot.querySelector(".scrim").style.getPropertyValue("--sofa-content-inset");
+
+test("pop-up centres on the dashboard area beside the sidebar, measured across shadow roots", async () => {
+  const window = load();
+  const dash = fakeDashboard(window, 256);
+  const card = await mountIn(window, dash.view, makeHass(THREE, DEFAULT_STATES()));
+  assert.equal(insetOf(card), "");
+  seatsToggle(card).click();
+  assert.equal(insetOf(card), "256px");
+  const css = card.shadowRoot.querySelector("style").textContent;
+  assert.match(css, /\.scrim\{[^}]*padding:16px;padding-inline-start:calc\(16px \+ var\(--sofa-content-inset,0px\)\)/);
+});
+
+test("pop-up follows the sidebar when it is collapsed and the window resizes", async () => {
+  const window = load();
+  const dash = fakeDashboard(window, 256);
+  const card = await mountIn(window, dash.view, makeHass(THREE, DEFAULT_STATES()));
+  seatsToggle(card).click();
+  dash.move(56);
+  window.dispatchEvent(new window.Event("resize"));
+  assert.equal(insetOf(card), "56px");
+  // Closed pop-ups stop listening.
+  card.shadowRoot.querySelector(".close").click();
+  dash.move(0);
+  window.dispatchEvent(new window.Event("resize"));
+  assert.equal(insetOf(card), "56px");
+  // Reopening measures again.
+  seatsToggle(card).click();
+  assert.equal(insetOf(card), "0px");
+});
+
+test("pop-up has no offset without a measurable content area, unless HA publishes --ha-sidebar-width", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  seatsToggle(card).click();
+  assert.equal(insetOf(card), "0px");
+  card.shadowRoot.querySelector(".close").click();
+  card.style.setProperty("--ha-sidebar-width", "56px");
+  seatsToggle(card).click();
+  assert.equal(insetOf(card), "56px");
+});
+
+test("a content area that has not been laid out yet falls back instead of measuring 0", async () => {
+  const window = load();
+  const dash = fakeDashboard(window, 256);
+  const empty = () => ({ left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 });
+  const card = await mountIn(window, dash.view, makeHass(THREE, DEFAULT_STATES()));
+  for (const host of [window.document.querySelector("partial-panel-resolver"),
+    window.document.querySelector("ha-panel-lovelace").shadowRoot.querySelector("hui-root")]) host.getBoundingClientRect = empty;
+  // Empty boxes are skipped, so HA's published sidebar width decides.
+  card.style.setProperty("--ha-sidebar-width", "256px");
+  const { AdjustableSofaContentInset: measure } = window;
+  same(measure(card), { inset: 256, box: null });
+});
+
+test("the bottom-sheet pop-up on phones gets no sidebar offset", async () => {
+  const window = load();
+  window.matchMedia = (query) => ({ matches: query.includes("max-width:600px"), media: query });
+  const dash = fakeDashboard(window, 256);
+  const card = await mountIn(window, dash.view, makeHass(THREE, DEFAULT_STATES()));
+  seatsToggle(card).click();
+  assert.equal(insetOf(card), "0px");
+  const css = card.shadowRoot.querySelector("style").textContent;
+  assert.match(css, /@media \(max-width:600px\)[^{]*\{\.scrim\{align-items:flex-end;padding:0\}/);
+});
+
+test("the seats button is about a fifth of the card wide, compact on narrow cards", () => {
+  const window = load();
+  const css = window.document.createElement("adjustable-sofa-quick-card").shadowRoot.querySelector("style").textContent;
+  assert.match(css, /\.seats\{[^}]*min-width:56px;width:clamp\(56px,20cqw,120px\)/);
+  assert.match(css, /@container \(max-width:260px\)\{[^}]*\}[^@]*\.seats\{width:auto;min-width:44px;padding:0 10px\}/);
+});

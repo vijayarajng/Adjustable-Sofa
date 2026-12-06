@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.12.7
+
+- The Individual seats pop-up is centred on the dashboard area beside the sidebar
+  instead of on the whole window, like Bubble Card's pop-up. The card measures where
+  Home Assistant's content area starts (falling back to `--ha-sidebar-width`, then no
+  offset) when the pop-up opens, and follows window resizes and the sidebar being
+  collapsed or hidden while it is open. The backdrop still covers the whole screen, and
+  the phone bottom sheet stays full width.
+- The seats button in the card header is wider, about a fifth of the card like Bubble
+  Card's (about 100px on a 500px card), and shrinks back to its compact size on narrow
+  cards.
+
 ## 0.12.6
 
 - The Individual seats pop-up shows each seat's position in its icon instead of the

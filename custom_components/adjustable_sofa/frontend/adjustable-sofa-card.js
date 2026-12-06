@@ -1,4 +1,4 @@
-/* Adjustable Sofa 0.12.6. No libraries or extracted companion-app code. */
+/* Adjustable Sofa 0.12.7. No libraries or extracted companion-app code. */
 (() => {
   class HoldGesture {
     constructor(request, options = {}) {
@@ -885,6 +885,55 @@
   }
   globalThis.AdjustableSofaSeatIcon = seatIcon;
 
+  // The pop-up is a modal <dialog> covering the whole window, sidebar included. Like Bubble
+  // Card, centre its box on the dashboard instead: measure where Home Assistant's content
+  // area starts (the panel the card lives in, reached across shadow roots), else use
+  // --ha-sidebar-width, else no offset. The bottom sheet is always full width.
+  const QUICK_SHEET_QUERY = "(max-width:600px),(pointer:coarse) and (max-width:900px) and (max-height:600px)";
+  const CONTENT_HOSTS = new Set(["partial-panel-resolver", "ha-panel-lovelace", "hui-root"]);
+  const NEVER_RENDERED = new Set(["style", "script", "template", "link"]);
+  const composedParent = (node) => node.parentElement || node.getRootNode?.()?.host || null;
+  // Home Assistant's panels are inline custom elements whose own box can be empty;
+  // the first rendered block inside them spans the content area.
+  function contentBox(element) {
+    let node = element;
+    for (let depth = 0; node && depth < 8; depth += 1) {
+      const display = getComputedStyle(node).display;
+      if (display === "none") return null;
+      if (display !== "inline" && display !== "contents") return node;
+      node = [...(node.shadowRoot || node).children].find((child) =>
+        !NEVER_RENDERED.has(child.localName) && getComputedStyle(child).display !== "none") || null;
+    }
+    return null;
+  }
+  function measuredBox(element) {
+    const box = element && contentBox(element);
+    const rect = box?.getBoundingClientRect?.();
+    return rect && (rect.width || rect.height) ? { box, rect } : null;
+  }
+  function measureContentInset(card) {
+    if (window.matchMedia?.(QUICK_SHEET_QUERY).matches) return { inset: 0, box: null };
+    // The outermost host is the panel Home Assistant insets behind the sidebar.
+    let found = null;
+    for (let node = composedParent(card); node; node = composedParent(node)) {
+      if (CONTENT_HOSTS.has(node.localName) || node.getAttribute?.("slot") === "appContent") found = measuredBox(node) || found;
+    }
+    if (!found) {
+      const shell = document.querySelector("home-assistant")?.shadowRoot?.querySelector("home-assistant-main")?.shadowRoot;
+      found = measuredBox(shell?.querySelector("[slot='appContent']") || shell?.querySelector("partial-panel-resolver"));
+    }
+    if (found) {
+      const viewport = document.documentElement.clientWidth || window.innerWidth || 0;
+      const rtl = getComputedStyle(document.documentElement).direction === "rtl";
+      const start = rtl ? viewport - found.rect.right : found.rect.left;
+      return { inset: Number.isFinite(start) && start > 0 ? Math.round(start) : 0, box: found.box };
+    }
+    // HA 2026.6+ publishes the docked sidebar's width and unsets it when the sidebar is hidden.
+    const width = parseFloat(getComputedStyle(card).getPropertyValue("--ha-sidebar-width"));
+    return { inset: Number.isFinite(width) && width > 0 ? width : 0, box: null };
+  }
+  globalThis.AdjustableSofaContentInset = measureContentInset;
+
   function quickEl(tag, props = {}, ...children) {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(props)) {
@@ -911,6 +960,9 @@
       this._seatsButton = null;
       this._scrim = null;
       this._builtKey = "";
+      this._insetBox = null;
+      this._insetObserver = null;
+      this._onInsetResize = () => this._applyInset();
       this.shadowRoot.innerHTML = [
         "<style>",
         // Colours, fills and radii come only from the theme, resolved through the same variable
@@ -945,14 +997,15 @@
         ".state{font-size:var(--sofa-font-size-small);color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
         ".extras{flex:0 1 auto;display:flex;gap:8px;min-width:0}",
         ".pill{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 12px;white-space:nowrap;min-width:0}",
-        ".seats{flex:none;display:flex;align-items:center;justify-content:center;min-width:56px;padding:0 16px}.seats ha-icon{--mdc-icon-size:20px}",
+        // Bubble Card's seats button is about a fifth of the card wide, next to the Connection pill.
+        ".seats{flex:none;display:flex;align-items:center;justify-content:center;min-width:56px;width:clamp(56px,20cqw,120px);padding:0 16px}.seats ha-icon{--mdc-icon-size:20px}",
         ".presets{display:grid;grid-template-columns:repeat(var(--preset-columns,4),minmax(0,1fr));gap:8px}",
         ".actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.actions button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0}",
         // Narrow cards: keep the Connection state, drop its label, and shrink the seats button.
-        "@container (max-width:260px){.pill .pill-label,.pill .pill-sep{display:none}.pill{padding:0 10px}.seats{min-width:44px;padding:0 10px}}",
+        "@container (max-width:260px){.pill .pill-label,.pill .pill-sep{display:none}.pill{padding:0 10px}.seats{width:auto;min-width:44px;padding:0 10px}}",
         // The pop-up is a modal <dialog> in the browser's top layer, so dashboard cards that
         // use transforms or backdrop filters cannot clip or reposition it.
-        ".scrim{position:fixed;inset:0;z-index:10;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;padding:16px;color:inherit;background:var(--mdc-dialog-scrim-color,rgba(0,0,0,.32))}",
+        ".scrim{position:fixed;inset:0;z-index:10;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;padding:16px;padding-inline-start:calc(16px + var(--sofa-content-inset,0px));color:inherit;background:var(--mdc-dialog-scrim-color,rgba(0,0,0,.32))}",
         ".scrim[hidden],.scrim:not([open]){display:none}.scrim::backdrop{background:transparent}",
         // Like Bubble Card's pop-up: the theme's card colour (--ha-card-background, else
         // --card-background-color) at 88% opacity and 2% lighter, over a 10px blur of the
@@ -1230,13 +1283,43 @@
         this._showPopup(this._seatsOpen);
       }
     }
+    disconnectedCallback() {
+      this._trackInset(false);
+    }
     _showPopup(open) {
       const scrim = this._scrim;
       if (!scrim) return;
+      this._trackInset(open);
       scrim.hidden = !open;
       if (typeof scrim.showModal !== "function") scrim.toggleAttribute("open", open);
       else if (open && !scrim.open && scrim.isConnected) scrim.showModal();
       else if (!open && scrim.open) scrim.close();
+    }
+    // While the pop-up is open, follow window resizes and the sidebar being docked,
+    // collapsed or hidden, which resizes the content area.
+    _trackInset(on) {
+      if (on === !!this._tracking) return;
+      this._tracking = on;
+      if (on) {
+        window.addEventListener("resize", this._onInsetResize);
+        if (typeof ResizeObserver === "function") this._insetObserver = new ResizeObserver(this._onInsetResize);
+        this._applyInset();
+      } else {
+        window.removeEventListener("resize", this._onInsetResize);
+        this._insetObserver?.disconnect();
+        this._insetObserver = null;
+        this._insetBox = null;
+      }
+    }
+    _applyInset() {
+      if (!this._scrim) return;
+      const { inset, box } = measureContentInset(this);
+      this._scrim.style.setProperty("--sofa-content-inset", inset + "px");
+      if (box !== this._insetBox && this._insetObserver) {
+        this._insetObserver.disconnect();
+        if (box) this._insetObserver.observe(box);
+      }
+      this._insetBox = box;
     }
     _moreInfo(entityId) {
       // Close the pop-up first so it cannot sit above Home Assistant's more-info dialog.

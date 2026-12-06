@@ -63,7 +63,7 @@ If Adjustable Sofa is missing from the picker:
 
 1. Open Settings > Dashboards > top-right menu > Resources.
 2. Add this URL with type **JavaScript module**:
-   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.6`
+   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.7`
    Update an existing Adjustable Sofa resource instead of adding duplicate copies.
 3. Fully reload the page, then reopen Add card. If necessary, choose Manual and
    enter the following, then use Show visual editor to choose your sofa:
@@ -90,7 +90,8 @@ other add-on is not required. It is laid out like a compact Bubble Card button:
   example "Open • 40%". Tap it to open the cover's more-info dialog. On the right:
   - a **Connection** pill ("Connection · On" when connected, filled with your theme's
     primary colour) that connects or disconnects with one tap, and
-  - a **seat icon** button that opens Individual seats.
+  - a **seat icon** button, about a fifth of the card wide like Bubble Card's, that
+    opens Individual seats.
 - **Presets**: one row of buttons for the cover's native favorite positions (see
   [Favorite positions](#favorite-positions)). More than four wrap onto two rows.
 - **Open / Stop / Close** on one row.
@@ -100,8 +101,10 @@ pill with a round close button, then one compact panel per calibrated seat (name
 presets and Open / Stop / Close) in your mapped physical order (1–4 seats). Each seat's
 icon shows where it sits on the sofa (left, middle or right; outer or inner on a
 four-seat sofa), taken from the seat mapping rather than the seat's name. Seats without
-a mapping show a plain seat icon. It is a centred dialog on larger screens and a bottom
-sheet on phones. Close it with its close button, Escape, or a tap outside it.
+a mapping show a plain seat icon. On larger screens it is a dialog centred on the
+dashboard beside the sidebar, as Bubble Card's is, and it follows the sidebar if you
+collapse or hide it; the dimmed backdrop still covers the whole screen. On phones it is
+a full-width bottom sheet. Close it with its close button, Escape, or a tap outside it.
 
 The card has no theme of its own. It reads the same theme variables as Bubble Card, so
 it looks like your Bubble cards under any theme: the card body and the pop-up's seat
