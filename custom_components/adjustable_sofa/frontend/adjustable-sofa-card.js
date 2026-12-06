@@ -1,4 +1,4 @@
-/* Adjustable Sofa 0.12.1. No libraries or extracted companion-app code. */
+/* Adjustable Sofa 0.12.2. No libraries or extracted companion-app code. */
 (() => {
   class HoldGesture {
     constructor(request, options = {}) {
@@ -838,6 +838,7 @@
   // built from the sofa's own cover entities. Needs no other custom cards.
   // Presets are each cover's native favorite positions; these are Home Assistant's defaults.
   const QUICK_DEFAULT_PRESETS = [0, 25, 75, 100];
+  const QUICK_STATE_LABELS = { open: "Open", closed: "Closed", opening: "Opening", closing: "Closing" };
   function quickPresets(value) {
     if (!Array.isArray(value)) return QUICK_DEFAULT_PRESETS.slice();
     const presets = [];
@@ -890,20 +891,48 @@
       this._builtKey = "";
       this.shadowRoot.innerHTML = [
         "<style>",
-        ":host{display:block;color:var(--primary-text-color);font-family:var(--ha-font-family-body,var(--primary-font-family,inherit))}ha-card{display:block;padding:12px}",
-        "button{border:1px solid var(--outline-color,var(--divider-color));border-radius:var(--ha-border-radius-md,8px);background:var(--input-fill-color,var(--secondary-background-color));color:var(--primary-text-color);padding:8px 10px;font:inherit;cursor:pointer;min-height:44px}",
-        "button:disabled{opacity:.45;cursor:default}button.active{background:var(--primary-color);color:var(--text-primary-color);border-color:var(--primary-color)}button.stop{color:var(--error-color)}",
-        ".block{display:grid;gap:8px;padding:8px 0}.block+.block{border-top:1px solid var(--divider-color)}",
-        ".head{display:flex;align-items:center;gap:12px;text-align:left;border:0;background:none;padding:4px;min-height:48px;width:100%}.head .title{flex:1;font-size:16px;font-weight:500}.head .state{color:var(--secondary-text-color);font-size:14px}",
-        ".presets{display:grid;grid-template-columns:repeat(var(--preset-columns,4),minmax(0,1fr));gap:8px}.actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.actions button,.toolbar button{display:flex;align-items:center;justify-content:center;gap:6px}",
-        ".toolbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding-top:8px;border-top:1px solid var(--divider-color)}.toolbar button:only-child{grid-column:1/-1}",
+        // Colours, fills and radii come only from the Home Assistant theme, so the card looks
+        // like the rest of the dashboard under any theme, including translucent ones.
+        ":host{display:block;color:var(--primary-text-color);font-family:var(--ha-font-family-body,var(--primary-font-family,inherit));--sofa-radius:var(--ha-card-border-radius,12px)}",
+        "ha-card{display:block;padding:12px;container-type:inline-size}",
+        "button{box-sizing:border-box;border:0;border-radius:var(--sofa-radius);background:var(--input-fill-color,var(--secondary-background-color));color:var(--primary-text-color);padding:8px 10px;font:inherit;font-size:15px;cursor:pointer;min-height:44px;-webkit-tap-highlight-color:transparent}",
+        "button:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}",
+        "button:disabled{opacity:.45;cursor:default}button.active{background:var(--primary-color);color:var(--text-primary-color)}",
+        "ha-icon{--mdc-icon-size:20px;display:inline-flex}",
+        ".block{display:grid;gap:8px}",
+        ".header{display:flex;align-items:center;gap:8px;min-width:0}",
+        ".head{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;background:none;padding:0;min-height:56px}",
+        ".icon-tile{flex:none;display:flex;align-items:center;justify-content:center;width:56px;height:56px;border-radius:var(--sofa-radius);background:var(--secondary-background-color);color:var(--state-cover-active-color,var(--primary-color))}.icon-tile ha-icon{--mdc-icon-size:28px}",
+        ".names{display:grid;min-width:0;gap:2px}.title{font-size:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+        ".state{font-size:14px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+        ".extras{flex:0 1 auto;display:flex;gap:8px;min-width:0}",
+        ".pill{display:flex;align-items:center;justify-content:center;gap:6px;padding:8px 16px;white-space:nowrap;min-width:0}",
+        ".seats{flex:none;display:flex;align-items:center;justify-content:center;min-width:64px;padding:8px 20px}.seats ha-icon{--mdc-icon-size:24px}",
+        ".presets{display:grid;grid-template-columns:repeat(var(--preset-columns,4),minmax(0,1fr));gap:8px}",
+        ".actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.actions button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0}",
+        // Narrow cards: keep the Connection state, drop its label, and shrink the seats button.
+        "@container (max-width:400px){.pill .pill-label,.pill .pill-sep{display:none}.pill{padding:8px 12px}.seats{min-width:48px;padding:8px 12px}.icon-tile{width:48px;height:48px}}",
         // The pop-up is a modal <dialog> in the browser's top layer, so dashboard cards that
         // use transforms or backdrop filters cannot clip or reposition it.
-        ".scrim{position:fixed;inset:0;z-index:10;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;padding:16px;color:inherit;background:rgba(0,0,0,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}",
+        ".scrim{position:fixed;inset:0;z-index:10;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;padding:16px;color:inherit;background:var(--mdc-dialog-scrim-color,rgba(0,0,0,.32));-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}",
         ".scrim[hidden],.scrim:not([open]){display:none}.scrim::backdrop{background:transparent}",
-        // Translucent "glass" themes make the card background see-through; paint it over a solid base.
-        ".dialog{box-sizing:border-box;width:min(420px,100%);max-height:100%;overflow:auto;padding:16px;border-radius:var(--ha-card-border-radius,12px);background-color:var(--primary-background-color,#fafafa);background-image:linear-gradient(var(--ha-card-background,var(--card-background-color,transparent)),var(--ha-card-background,var(--card-background-color,transparent)));color:var(--primary-text-color);box-shadow:0 8px 24px rgba(0,0,0,.3)}",
-        ".dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}.dialog-head h3{margin:0;font:inherit;font-size:18px;font-weight:500}",
+        // A see-through theme card background would show the dashboard through the pop-up, so
+        // the theme's card background sits on the theme's solid page background.
+        ".dialog{box-sizing:border-box;display:flex;width:min(460px,100%);max-height:min(85vh,100%);border-radius:var(--ha-dialog-border-radius,var(--sofa-radius));overflow:hidden;background:var(--primary-background-color);box-shadow:var(--ha-card-box-shadow,none);animation:sofa-pop .18s ease-out}",
+        ".sheet{box-sizing:border-box;flex:1;display:grid;gap:16px;align-content:start;overflow:auto;overscroll-behavior:contain;padding:16px;background:var(--ha-card-background,var(--card-background-color));color:var(--primary-text-color)}",
+        ".sheet .block+.block{padding-top:16px;border-top:1px solid var(--divider-color)}",
+        ".dialog-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px}.dialog-head h3{margin:0;font:inherit;font-size:18px;font-weight:600}",
+        ".close{display:flex;align-items:center;justify-content:center;width:44px;padding:0;border-radius:50%}",
+        ".handle{display:none}",
+        "@keyframes sofa-pop{from{opacity:0;transform:scale(.97)}to{opacity:1;transform:none}}",
+        "@keyframes sofa-sheet{from{transform:translateY(100%)}to{transform:none}}",
+        // Adaptive pop-up: a bottom sheet on phones and other small touch screens.
+        "@media (max-width:600px),(pointer:coarse) and (max-width:900px) and (max-height:600px){",
+        ".scrim{align-items:flex-end;padding:0}",
+        ".dialog{width:100%;max-height:85vh;border-radius:var(--ha-dialog-border-radius,var(--sofa-radius)) var(--ha-dialog-border-radius,var(--sofa-radius)) 0 0;animation:sofa-sheet .25s cubic-bezier(.2,.8,.2,1)}",
+        ".sheet{padding:8px 16px calc(16px + env(safe-area-inset-bottom,0px))}",
+        ".dialog-head{padding-top:14px}.handle{display:block;position:absolute;top:0;left:50%;transform:translateX(-50%);width:40px;height:5px;border-radius:3px;background:var(--divider-color)}}",
+        "@media (prefers-reduced-motion:reduce){.dialog{animation:none}}",
         "p{margin:6px 0;font-size:13px;line-height:1.4;color:var(--secondary-text-color)}p:empty{display:none}p.error{color:var(--error-color)}",
         "</style><ha-card><div id='content'></div><p id='status' role='status' aria-live='polite'></p></ha-card>",
       ].join("");
@@ -974,12 +1003,19 @@
       button.onclick = onClick;
       return button;
     }
-    _block(entity, title, icon) {
+    // Icon tile, bold name and "Open • 40%", like a Bubble Card button. Tapping opens more-info.
+    _head(title, icon, state, interactive = true) {
+      return quickEl(interactive ? "button" : "div", interactive ? { class: "head", type: "button", "aria-label": title + " details" } : { class: "head" },
+        quickEl("span", { class: "icon-tile", "aria-hidden": "true" }, quickEl("ha-icon", { icon })),
+        quickEl("span", { class: "names" }, quickEl("span", { class: "title", text: title }), state));
+    }
+    _block(entity, title, icon, extras = null) {
       const block = { entity, title };
       block.state = quickEl("span", { class: "state" });
-      block.head = quickEl("button", { class: "head", type: "button", "aria-label": title + " details" },
-        quickEl("ha-icon", { icon }), quickEl("span", { class: "title", text: title }), block.state);
+      block.head = this._head(title, icon, block.state);
       block.head.onclick = () => this._moreInfo(entity);
+      const header = quickEl("div", { class: "header" }, block.head);
+      if (extras) header.append(extras);
       const presets = quickEl("div", { class: "presets", role: "group", "aria-label": title + " preset positions" });
       const values = this._presetsFor(entity);
       // Up to four buttons fit on one row; more wrap onto two balanced rows.
@@ -990,19 +1026,37 @@
         presets.append(button);
         return { value, button };
       });
-      const make = (icon, label, service, cls) => {
+      const make = (icon, label, service) => {
         const button = this._action(icon, label, () => this._call("cover", service, { entity_id: entity }));
         button.setAttribute("aria-label", title + " " + label.toLowerCase());
-        if (cls) button.classList.add(cls);
         return button;
       };
       block.open = make("mdi:arrow-expand-horizontal", "Open", "open_cover");
-      block.stop = make("mdi:stop", "Stop", "stop_cover", "stop");
+      block.stop = make("mdi:stop", "Stop", "stop_cover");
       block.close = make("mdi:arrow-collapse-horizontal", "Close", "close_cover");
-      block.element = quickEl("section", { class: "block" }, block.head, presets,
+      block.element = quickEl("section", { class: "block" }, header, presets,
         quickEl("div", { class: "actions" }, block.open, block.stop, block.close));
       this._blocks.push(block);
       return block.element;
+    }
+    // Connection pill and the icon-only seats button, shown on the right of the main header.
+    _extras(showSeats) {
+      const extras = quickEl("div", { class: "extras" });
+      this._connection = quickEl("button", { type: "button", class: "pill connection" },
+        quickEl("ha-icon", { icon: "mdi:bluetooth-connect" }),
+        quickEl("span", { class: "pill-label", text: "Connection" }),
+        quickEl("span", { class: "pill-sep", text: " \u00b7 " }),
+        quickEl("span", { class: "pill-state" }));
+      this._connection.onclick = () => this._toggleConnection();
+      extras.append(this._connection);
+      if (showSeats) {
+        this._seatsButton = quickEl("button", { type: "button", class: "seats", "aria-label": "Individual seats",
+          title: "Individual seats", "aria-haspopup": "dialog", "aria-expanded": "false" },
+        quickEl("ha-icon", { icon: "mdi:seat-outline" }));
+        this._seatsButton.onclick = () => this._seatsOpen ? this._closeSeats() : this._openSeats();
+        extras.append(this._seatsButton);
+      }
+      return extras;
     }
     _build() {
       const content = this.shadowRoot.getElementById("content");
@@ -1016,21 +1070,17 @@
       if (!this._config.device_id || !this._info) return;
       this._builtKey = this._presetKey();
       const seats = Array.isArray(this._info.seats) ? this._info.seats : [];
-      if (this._info.all_seats_entity) {
-        content.append(this._block(this._info.all_seats_entity, this._config.name || "All seats", "mdi:sofa"));
-      } else if (seats.length === 1) {
-        content.append(this._block(seats[0].entity_id, seats[0].name, "mdi:sofa"));
-      }
-      const toolbar = quickEl("div", { class: "toolbar" });
-      this._connection = this._action("mdi:bluetooth-connect", "Connection", () => this._toggleConnection());
-      toolbar.append(this._connection);
       const showSeats = this._config.show_seats !== false && seats.length > 1;
-      if (showSeats) {
-        this._seatsButton = this._action("mdi:seat-outline", "Individual seats", () =>
-          this._seatsOpen ? this._closeSeats() : this._openSeats());
-        toolbar.append(this._seatsButton);
+      const extras = this._extras(showSeats);
+      if (this._info.all_seats_entity) {
+        content.append(this._block(this._info.all_seats_entity, this._config.name || "All seats", "mdi:sofa", extras));
+      } else if (seats.length === 1) {
+        content.append(this._block(seats[0].entity_id, seats[0].name, "mdi:sofa", extras));
+      } else {
+        // No single cover for the whole sofa: keep the header so Connection and seats stay reachable.
+        const head = this._head(this._config.name || "Sofa", "mdi:sofa", quickEl("span", { class: "state" }), false);
+        content.append(quickEl("div", { class: "header" }, head, extras));
       }
-      content.append(toolbar);
       if (showSeats) this._buildSeatsPopup(seats);
       if (!this._blocks.length) {
         content.append(quickEl("p", { text: "No calibrated seats yet. Calibrate each seat in the Adjustable Sofa card to enable position controls." }));
@@ -1041,9 +1091,11 @@
       const close = quickEl("button", { type: "button", class: "close", "aria-label": "Close individual seats" },
         quickEl("ha-icon", { icon: "mdi:close" }));
       close.onclick = () => this._closeSeats();
-      const dialog = quickEl("div", { class: "dialog" },
-        quickEl("div", { class: "dialog-head" }, quickEl("h3", { id: "seats-title", text: "Individual seats" }), close));
-      for (const seat of seats) dialog.append(this._block(seat.entity_id, seat.name, "mdi:seat-outline"));
+      const sheet = quickEl("div", { class: "sheet" },
+        quickEl("div", { class: "dialog-head" }, quickEl("span", { class: "handle", "aria-hidden": "true" }),
+          quickEl("h3", { id: "seats-title", text: "Individual seats" }), close));
+      for (const seat of seats) sheet.append(this._block(seat.entity_id, seat.name, "mdi:seat-outline"));
+      const dialog = quickEl("div", { class: "dialog" }, sheet);
       scrim.append(dialog);
       scrim.addEventListener("click", (event) => { if (event.target === scrim) this._closeSeats(); });
       scrim.addEventListener("keydown", (event) => this._popupKey(event, dialog));
@@ -1099,8 +1151,8 @@
         const position = available && typeof state.attributes.current_position === "number" ? Math.round(state.attributes.current_position) : null;
         const moving = available && (state.state === "opening" || state.state === "closing");
         block.state.textContent = !available ? "Unavailable"
-          : moving ? (state.state === "opening" ? "Opening…" : "Closing…")
-          : position === null ? "Position unknown" : position + "%";
+          : [QUICK_STATE_LABELS[state.state], position === null ? null : position + "%"]
+            .filter(Boolean).join(" \u2022 ") || "Position unknown";
         for (const { value, button } of block.presets) {
           const active = available && !moving && position === Math.round(value);
           button.disabled = !available;
@@ -1114,7 +1166,9 @@
         const available = !!motion && motion.state !== "unavailable";
         const on = motion?.state === "on";
         const connecting = on && motion.attributes.connection_state === "connecting";
-        this._connection.lastChild.textContent = !available ? "Unavailable" : connecting ? "Connecting…" : on ? "Connected" : "Disconnected";
+        const label = !available ? "Unavailable" : connecting ? "Connecting…" : on ? "On" : "Off";
+        this._connection.querySelector(".pill-state").textContent = label;
+        this._connection.setAttribute("aria-label", "Connection " + label.toLowerCase());
         this._connection.disabled = !available;
         this._connection.classList.toggle("active", on);
         this._connection.setAttribute("aria-pressed", String(on));

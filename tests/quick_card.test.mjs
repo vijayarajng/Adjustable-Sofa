@@ -83,6 +83,7 @@ async function mount(window, config, hass) {
 
 const blocks = (card) => [...card.shadowRoot.querySelectorAll(".block")];
 const titles = (card) => blocks(card).map((b) => b.querySelector(".title").textContent);
+const seatsToggle = (card) => card.shadowRoot.querySelector("button.seats");
 const buttonByText = (root, text) => [...root.querySelectorAll("button")].find((b) => b.textContent.trim() === text);
 
 test("preset normalization", () => {
@@ -164,7 +165,7 @@ test("shows position, highlights the matching preset, and reports movement", asy
   const hass = makeHass(THREE, states);
   const card = await mount(window, {}, hass);
   let [all, left] = blocks(card);
-  assert.equal(all.querySelector(".state").textContent, "55%");
+  assert.equal(all.querySelector(".state").textContent, "Open • 55%");
   assert.ok(buttonByText(all, "55%").classList.contains("active"));
   assert.ok(!buttonByText(all, "0%").classList.contains("active"));
   assert.ok(buttonByText(left, "0%").classList.contains("active"));
@@ -172,10 +173,14 @@ test("shows position, highlights the matching preset, and reports movement", asy
   states["cover.sofa_all_seats"] = cover("opening", 60);
   card.hass = { ...hass, states };
   [all] = blocks(card);
-  assert.equal(all.querySelector(".state").textContent, "Opening…");
+  assert.equal(all.querySelector(".state").textContent, "Opening • 60%");
   assert.ok(!buttonByText(all, "55%").classList.contains("active"));
 
   states["cover.sofa_all_seats"] = cover("open");
+  card.hass = { ...hass, states };
+  assert.equal(blocks(card)[0].querySelector(".state").textContent, "Open");
+
+  states["cover.sofa_all_seats"] = cover("unknown");
   card.hass = { ...hass, states };
   assert.equal(blocks(card)[0].querySelector(".state").textContent, "Position unknown");
 });
@@ -191,26 +196,36 @@ test("unavailable covers disable their controls", async () => {
   assert.ok(![...blocks(card)[0].querySelectorAll("button")].some((b) => b.disabled));
 });
 
-test("connection button reflects and toggles the switch", async () => {
+test("connection pill sits in the header and reflects and toggles the switch", async () => {
   const window = load();
   const states = DEFAULT_STATES();
   const hass = makeHass(THREE, states);
   const card = await mount(window, {}, hass);
-  const connection = () => card.shadowRoot.querySelector(".toolbar button");
-  assert.equal(connection().textContent.trim(), "Disconnected");
+  const connection = () => card.shadowRoot.querySelector(".header .extras button.pill.connection");
+  assert.ok(connection(), "the pill is in the main header");
+  assert.equal(connection().textContent, "Connection · Off");
+  assert.equal(connection().getAttribute("aria-label"), "Connection off");
+  assert.equal(connection().getAttribute("aria-pressed"), "false");
+  assert.ok(!connection().classList.contains("active"));
   connection().click();
   await flush();
 
   states["switch.sofa_connection"] = { state: "on", attributes: { connection_state: "connected" } };
   card.hass = { ...hass, states };
-  assert.equal(connection().textContent.trim(), "Connected");
+  assert.equal(connection().textContent, "Connection · On");
+  assert.equal(connection().getAttribute("aria-pressed"), "true");
   assert.ok(connection().classList.contains("active"));
   connection().click();
   await flush();
 
   states["switch.sofa_connection"] = { state: "on", attributes: { connection_state: "connecting" } };
   card.hass = { ...hass, states };
-  assert.equal(connection().textContent.trim(), "Connecting…");
+  assert.equal(connection().textContent, "Connection · Connecting…");
+
+  states["switch.sofa_connection"] = { state: "unavailable", attributes: {} };
+  card.hass = { ...hass, states };
+  assert.equal(connection().textContent, "Connection · Unavailable");
+  assert.equal(connection().disabled, true);
 
   same(hass.calls, [
     ["switch", "turn_on", { entity_id: "switch.sofa_connection" }],
@@ -218,11 +233,55 @@ test("connection button reflects and toggles the switch", async () => {
   ]);
 });
 
+test("main card is a compact header, one preset row and one action row, with no bottom toolbar", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const content = card.shadowRoot.getElementById("content");
+  assert.equal(card.shadowRoot.querySelector(".toolbar"), null);
+  const main = content.querySelector(".block");
+  same([...main.children].map((el) => el.className), ["header", "presets", "actions"]);
+  const header = main.querySelector(".header");
+  same([...header.children].map((el) => el.className), ["head", "extras"]);
+  const head = header.querySelector(".head");
+  assert.equal(head.querySelector(".icon-tile ha-icon").getAttribute("icon"), "mdi:sofa");
+  assert.equal(head.querySelector(".title").textContent, "All seats");
+  assert.equal(head.querySelector(".state").textContent, "Open • 55%");
+  same([...header.querySelectorAll(".extras button")].map((b) => b.className.split(" ")[0]), ["pill", "seats"]);
+  same([...main.querySelectorAll(".actions button")].map((b) => b.textContent), ["Open", "Stop", "Close"]);
+  // Everything after the main block lives in the pop-up, not on the card.
+  same([...content.children].map((el) => el.className), ["block"]);
+});
+
+test("the seats button is icon-only with an accessible name and expanded state", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  const toggle = seatsToggle(card);
+  assert.equal(toggle.textContent, "");
+  assert.equal(toggle.querySelector("ha-icon").getAttribute("icon"), "mdi:seat-outline");
+  assert.equal(toggle.getAttribute("aria-label"), "Individual seats");
+  assert.equal(toggle.getAttribute("aria-haspopup"), "dialog");
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  toggle.click();
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.ok(toggle.classList.contains("active"));
+});
+
+test("card styling uses only theme variables, with no colours of its own", () => {
+  const window = load();
+  const card = window.document.createElement("adjustable-sofa-quick-card");
+  const css = card.shadowRoot.querySelector("style").textContent;
+  // The pop-up backdrop may dim with a neutral fallback; nothing else may set a colour.
+  const withoutScrim = css.replace(/\.scrim\{[^}]*\}/, "");
+  assert.doesNotMatch(withoutScrim, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|color-mix|gradient|backdrop-filter/i);
+  assert.match(css, /var\(--ha-card-background,var\(--card-background-color\)\)/);
+  assert.match(css, /background:var\(--primary-background-color\)/);
+});
+
 test("individual seats open in a modal pop-up and start closed", async () => {
   const window = load();
   const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
   const scrim = card.shadowRoot.querySelector(".scrim");
-  const toggle = buttonByText(card.shadowRoot, "Individual seats");
+  const toggle = seatsToggle(card);
   assert.equal(scrim.hidden, true);
   assert.equal(toggle.getAttribute("aria-expanded"), "false");
   toggle.click();
@@ -240,7 +299,7 @@ test("the pop-up closes with its close button, Escape, or a backdrop tap", async
   const window = load();
   const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
   const scrim = card.shadowRoot.querySelector(".scrim");
-  const toggle = buttonByText(card.shadowRoot, "Individual seats");
+  const toggle = seatsToggle(card);
   toggle.click();
   scrim.querySelector(".close").click();
   assert.equal(scrim.hidden, true);
@@ -261,7 +320,7 @@ test("the toggle button closes the pop-up it opened", async () => {
   const window = load();
   const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
   const scrim = card.shadowRoot.querySelector(".scrim");
-  const toggle = buttonByText(card.shadowRoot, "Individual seats");
+  const toggle = seatsToggle(card);
   toggle.click();
   assert.equal(scrim.hidden, false);
   toggle.click();
@@ -271,7 +330,7 @@ test("the toggle button closes the pop-up it opened", async () => {
 test("focus moves into the pop-up on open and returns to the toggle on close", async () => {
   const window = load();
   const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
-  const toggle = buttonByText(card.shadowRoot, "Individual seats");
+  const toggle = seatsToggle(card);
   toggle.click();
   assert.equal(card.shadowRoot.activeElement.getAttribute("aria-label"), "Close individual seats");
   card.shadowRoot.querySelector(".scrim").querySelector(".close").click();
@@ -282,7 +341,7 @@ test("Tab keeps keyboard focus inside the pop-up", async () => {
   const window = load();
   const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
   const scrim = card.shadowRoot.querySelector(".scrim");
-  buttonByText(card.shadowRoot, "Individual seats").click();
+  seatsToggle(card).click();
   const items = [...scrim.querySelectorAll("button:not([disabled])")];
   items.at(-1).focus();
   scrim.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab" }));
@@ -296,7 +355,7 @@ test("seat controls inside the pop-up still act on and reflect their covers", as
   const states = DEFAULT_STATES();
   const hass = makeHass(THREE, states);
   const card = await mount(window, {}, hass);
-  buttonByText(card.shadowRoot, "Individual seats").click();
+  seatsToggle(card).click();
   const middle = card.shadowRoot.querySelectorAll(".scrim .block")[1];
   buttonByText(middle, "55%").click();
   await flush();
@@ -304,14 +363,14 @@ test("seat controls inside the pop-up still act on and reflect their covers", as
 
   states["cover.sofa_middle"] = cover("open", 55);
   card.hass = { ...hass, states };
-  assert.equal(middle.querySelector(".state").textContent, "55%");
+  assert.equal(middle.querySelector(".state").textContent, "Open • 55%");
   assert.ok(buttonByText(middle, "55%").classList.contains("active"));
 });
 
 test("the pop-up is closed after changing the device", async () => {
   const window = load();
   const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
-  buttonByText(card.shadowRoot, "Individual seats").click();
+  seatsToggle(card).click();
   card.setConfig({ device_id: "dev2" });
   await flush();
   const scrims = card.shadowRoot.querySelectorAll(".scrim");
@@ -323,7 +382,7 @@ test("show_seats false removes the seats section", async () => {
   const window = load();
   const card = await mount(window, { show_seats: false }, makeHass(THREE, DEFAULT_STATES()));
   same(titles(card), ["All seats"]);
-  assert.equal(buttonByText(card.shadowRoot, "Individual seats"), undefined);
+  assert.equal(seatsToggle(card), null);
 });
 
 test("one-seat sofa uses its seat as the main control with no seats section", async () => {
@@ -336,7 +395,7 @@ test("one-seat sofa uses its seat as the main control with no seats section", as
   const states = { ...DEFAULT_STATES(), "cover.sofa_single": cover("open", 90) };
   const card = await mount(window, {}, makeHass(info, states));
   same(titles(card), ["Seat"]);
-  assert.equal(buttonByText(card.shadowRoot, "Individual seats"), undefined);
+  assert.equal(seatsToggle(card), null);
 });
 
 test("uncalibrated sofa explains what to do", async () => {
@@ -475,7 +534,7 @@ test("the seats pop-up stays open when favorites change underneath it", async ()
   const states = DEFAULT_STATES();
   const hass = makeHass(THREE, states);
   const card = await mount(window, {}, hass);
-  buttonByText(card.shadowRoot, "Individual seats").click();
+  seatsToggle(card).click();
   states["cover.sofa_right"] = cover("open", 100, [100]);
   card.hass = { ...hass, states };
   const scrims = card.shadowRoot.querySelectorAll(".scrim");
@@ -518,7 +577,7 @@ test("the browser's own Escape handling on the dialog keeps the card in step", a
   const window = load();
   const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
   const scrim = card.shadowRoot.querySelector(".scrim");
-  const toggle = buttonByText(card.shadowRoot, "Individual seats");
+  const toggle = seatsToggle(card);
   toggle.click();
   const cancel = new window.Event("cancel", { cancelable: true });
   scrim.dispatchEvent(cancel);
@@ -532,9 +591,40 @@ test("opening more-info from the pop-up closes the pop-up first", async () => {
   const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
   const seen = [];
   card.addEventListener("hass-more-info", (event) => seen.push(event.detail.entityId));
-  buttonByText(card.shadowRoot, "Individual seats").click();
+  seatsToggle(card).click();
   const scrim = card.shadowRoot.querySelector(".scrim");
   scrim.querySelectorAll(".block")[0].querySelector(".head").click();
   same(seen, ["cover.sofa_left"]);
   assert.equal(scrim.hidden, true);
+});
+
+test("pop-up seats use the same compact layout, without a Connection pill", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  seatsToggle(card).click();
+  const scrim = card.shadowRoot.querySelector(".scrim");
+  const sheet = scrim.querySelector(".dialog > .sheet");
+  assert.ok(sheet, "the theme's card background sits on a solid base layer");
+  assert.ok(sheet.querySelector(".dialog-head .handle"), "drag handle for the bottom sheet");
+  const seats = [...sheet.querySelectorAll(".block")];
+  same(seats.map((b) => b.querySelector(".title").textContent), ["Left", "Middle", "Right"]);
+  for (const seat of seats) {
+    same([...seat.children].map((el) => el.className), ["header", "presets", "actions"]);
+    assert.equal(seat.querySelector(".extras"), null);
+    assert.equal(seat.querySelector(".icon-tile ha-icon").getAttribute("icon"), "mdi:seat-outline");
+  }
+  assert.equal(seats[2].querySelector(".state").textContent, "Open • 100%");
+  assert.equal(card.shadowRoot.querySelectorAll(".pill.connection").length, 1);
+});
+
+test("two seats without an All seats cover still get Connection and the seats button", async () => {
+  const window = load();
+  const info = { ...THREE, all_seats_entity: null, seats: THREE.seats.slice(0, 2) };
+  const card = await mount(window, { name: "Loveseat" }, makeHass(info, DEFAULT_STATES()));
+  const header = card.shadowRoot.querySelector("#content > .header");
+  assert.equal(header.querySelector(".title").textContent, "Loveseat");
+  assert.equal(header.querySelector(".head").tagName, "DIV", "no more-info target without a whole-sofa cover");
+  assert.ok(header.querySelector(".pill.connection"));
+  assert.ok(seatsToggle(card));
+  same(titles(card), ["Left", "Middle"]);
 });

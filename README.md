@@ -63,7 +63,7 @@ If Adjustable Sofa is missing from the picker:
 
 1. Open Settings > Dashboards > top-right menu > Resources.
 2. Add this URL with type **JavaScript module**:
-   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.1`
+   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.2`
    Update an existing Adjustable Sofa resource instead of adding duplicate copies.
 3. Fully reload the page, then reopen Add card. If necessary, choose Manual and
    enter the following, then use Show visual editor to choose your sofa:
@@ -84,14 +84,26 @@ The resource and refresh steps follow [HA's resource guide](https://contributors
 ## Quick controls card
 
 A ready-made control panel that needs no other custom cards, so Bubble Card or any
-other add-on is not required. It shows:
+other add-on is not required. It is laid out like a compact Bubble Card button:
 
-- **All seats**: current position, preset buttons (each cover's native favorite
-  positions, see [Favorite positions](#favorite-positions)) and Open / Stop / Close.
-- **Connection**: connect or disconnect with one tap.
-- **Individual seats** (a button that opens a pop-up): the same controls for each
-  calibrated seat, in your mapped physical order. The number of seats follows your
-  sofa (1–4). Close the pop-up with its close button, Escape, or a tap outside it.
+- **Header**: a sofa icon, the name (All seats) and its state and position, for
+  example "Open • 40%". Tap it to open the cover's more-info dialog. On the right:
+  - a **Connection** pill ("Connection · On" when connected, filled with your theme's
+    primary colour) that connects or disconnects with one tap, and
+  - a **seat icon** button that opens Individual seats.
+- **Presets**: one row of buttons for the cover's native favorite positions (see
+  [Favorite positions](#favorite-positions)). More than four wrap onto two rows.
+- **Open / Stop / Close** on one row.
+
+**Individual seats** opens as a pop-up with the same header, presets and Open / Stop /
+Close for each calibrated seat, in your mapped physical order (1–4 seats). Like
+Bubble Card's adaptive dialog, it is a centred dialog on larger screens and a bottom
+sheet on phones. Close it with its close button, Escape, or a tap outside it.
+
+The card has no theme of its own. Colours, fills, corners and the card background all
+come from your Home Assistant theme, so a translucent or "glass" theme makes the card
+translucent too. The pop-up puts your theme's card background on top of your theme's
+page background so the dashboard does not show through it.
 
 Add it with Edit dashboard > Add card > **Adjustable Sofa Quick Controls**, then
 choose your sofa. Entities are found automatically. Or use YAML (the visual editor is

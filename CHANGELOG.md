@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.12.2
+
+Lay out the Quick controls card like a compact Bubble Card button: a header with a
+sofa icon, the name and "Open • 40%", a Connection pill ("Connection · On") and an
+icon-only Individual seats button, then one row of presets and one row of Open / Stop /
+Close. The separate bottom toolbar is gone. On narrow cards the pill shows only its
+state.
+
+Make the Individual seats pop-up adaptive: a centred dialog on larger screens and a
+bottom sheet with a drag handle on phones. Each seat uses the same compact layout.
+
+Take every colour, fill, corner radius and background from the Home Assistant theme;
+the card no longer sets borders or colours of its own, so the user's theme decides the
+look. The pop-up keeps the theme's solid page background under its card background so
+the dashboard does not show through.
+
 ## 0.12.1
 
 Fix the Individual seats pop-up showing the dashboard through it on translucent themes:
