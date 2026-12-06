@@ -120,7 +120,14 @@ def device_entities(hass: HomeAssistant, runtime: SofaRuntime) -> dict[str, Any]
     for seat in runtime.seats:
         entity_id = lookup("cover", f"section_{seat.section}_cover")
         if entity_id is not None:
-            seats.append({"section": seat.section, "name": seat.name, "entity_id": entity_id})
+            seats.append(
+                {
+                    "section": seat.section,
+                    "name": seat.name,
+                    "position": seat.position,
+                    "entity_id": entity_id,
+                }
+            )
     return {
         "motion_entity": lookup("switch", "enable_motion"),
         "all_seats_entity": lookup("cover", "all_seats_cover"),

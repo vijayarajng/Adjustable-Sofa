@@ -21,6 +21,8 @@ POSITIONS = {
 class Seat:
     section: str
     name: str
+    # Physical position key from POSITIONS ("left", "middle", ...); None until mapped.
+    position: str | None = None
 
 
 def seat_layout(count: int, options: Mapping[str, object]) -> tuple[Seat, ...]:
@@ -37,4 +39,4 @@ def seat_layout(count: int, options: Mapping[str, object]) -> tuple[Seat, ...]:
         or sorted(mapping.values()) != list(sections)
     ):
         raise ValueError("Each physical seat must map to a different available section.")
-    return tuple(Seat(mapping[key], name) for key, name in positions)
+    return tuple(Seat(mapping[key], name, key) for key, name in positions)

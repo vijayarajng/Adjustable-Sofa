@@ -31,9 +31,9 @@ const THREE = {
   all_seats_entity: "cover.sofa_all_seats",
   section_count: 3,
   seats: [
-    { section: "1", name: "Left", entity_id: "cover.sofa_left" },
-    { section: "2", name: "Middle", entity_id: "cover.sofa_middle" },
-    { section: "3", name: "Right", entity_id: "cover.sofa_right" },
+    { section: "1", name: "Left", position: "left", entity_id: "cover.sofa_left" },
+    { section: "2", name: "Middle", position: "middle", entity_id: "cover.sofa_middle" },
+    { section: "3", name: "Right", position: "right", entity_id: "cover.sofa_right" },
   ],
 };
 
@@ -271,7 +271,12 @@ test("card styling uses only theme variables, with no colours of its own", () =>
   const card = window.document.createElement("adjustable-sofa-quick-card");
   const css = card.shadowRoot.querySelector("style").textContent;
   // The pop-up backdrop may dim with a neutral fallback; nothing else may set a colour.
-  const withoutScrim = css.replace(/\.scrim\{[^}]*\}/, "");
+  // Relative colours may only re-weight a theme variable, and the @supports probe is not painted.
+  const relative = /rgb\(from var\(--[a-z-]+(,var\(--[a-z-]+\))?\) calc\(r \* [\d.]+\) calc\(g \* [\d.]+\) calc\(b \* [\d.]+\) \/ \d+%\)/g;
+  const withoutScrim = css
+    .replace(/\.scrim\{[^}]*\}/, "")
+    .replace(/@supports \(background:rgb\(from red [^)]*\)[^)]*\)\)/g, "")
+    .replace(relative, "");
   assert.doesNotMatch(withoutScrim, /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|gradient/i);
   // Mixing is only allowed between theme variables and transparency.
   for (const mix of withoutScrim.match(/color-mix\([^;}]*\)/g) || []) {
@@ -280,7 +285,24 @@ test("card styling uses only theme variables, with no colours of its own", () =>
   // Blur is only for the pop-up surface, like Bubble Card; the card itself never blurs.
   const blurred = [...css.matchAll(/([^{}]+)\{[^}]*backdrop-filter/g)].map((m) => m[1].trim());
   same(blurred, [".dialog"]);
-  assert.match(css, /\.dialog\{[^}]*background:var\(--ha-card-background,var\(--card-background-color\)\)/);
+});
+
+test("pop-up surface is Bubble Card's: theme card colour at 88% over a 10px blur, with no solid base", () => {
+  const window = load();
+  const css = window.document.createElement("adjustable-sofa-quick-card").shadowRoot.querySelector("style").textContent;
+  const surfaces = [...css.matchAll(/\.dialog\{([^}]*)\}/g)].map((m) => m[1]);
+  const backgrounds = surfaces.flatMap((rule) => [...rule.matchAll(/(?:^|;)background(?:-color|-image)?:([^;]*)/g)].map((m) => m[1]));
+  same(backgrounds, [
+    "var(--bubble-pop-up-main-background-color,var(--ha-card-background,var(--card-background-color)))",
+    "var(--bubble-pop-up-main-background-color,rgb(from var(--ha-card-background,var(--card-background-color)) calc(r * 1.02) calc(g * 1.02) calc(b * 1.02) / 88%))",
+  ]);
+  // Older versions painted an opaque page colour under the card colour, which hid the theme's translucency.
+  assert.doesNotMatch(surfaces.join(";"), /--primary-background-color|linear-gradient|box-shadow:inset/);
+  assert.match(css, /@supports \(background:rgb\(from red calc\(r \* 1\.02\) g b \/ 88%\)\)\{\.dialog\{background:/);
+  assert.match(surfaces[0], /backdrop-filter:blur\(10px\)/);
+  // The scrim is a <dialog>; its own background must replace the browser's opaque Canvas default.
+  assert.match(css, /\.scrim\{[^}]*background:var\(--mdc-dialog-scrim-color,/);
+  assert.match(css, /\.scrim::backdrop\{background:transparent\}/);
 });
 
 test("buttons, icon tiles and the card body use Bubble Card's theme variable chains", () => {
@@ -297,6 +319,20 @@ test("buttons, icon tiles and the card body use Bubble Card's theme variable cha
   assert.doesNotMatch(css, /--input-fill-color/);
   // The pressed preset and Connected pill still use the theme's primary colour.
   assert.match(css, /button\.active\{background:var\(--primary-color\);color:var\(--text-primary-color\)\}/);
+});
+
+test("text follows the theme's typography variables with Bubble Card's sizes as defaults", () => {
+  const window = load();
+  const css = window.document.createElement("adjustable-sofa-quick-card").shadowRoot.querySelector("style").textContent;
+  assert.match(css, /:host\{[^}]*font-family:var\(--ha-font-family-body,/);
+  assert.match(css, /--sofa-font-size-small:var\(--ha-font-size-s,12px\)/);
+  assert.match(css, /--sofa-font-size-name:calc\(var\(--sofa-font-size-small\) \+ 1px\)/);
+  assert.match(css, /\.title\{[^}]*font-size:var\(--sofa-font-size-name\)/);
+  assert.match(css, /\.state\{[^}]*font-size:var\(--sofa-font-size-small\)/);
+  assert.match(css, /(^|\})button\{[^}]*font-size:var\(--sofa-font-size-small\)[^}]*min-height:36px/);
+  assert.match(css, /\.dialog-head h3\{[^}]*font-size:var\(--sofa-font-size-name\)/);
+  // No Quick card text size is a bare pixel value.
+  assert.doesNotMatch(css, /font-size:\d/);
 });
 
 test("individual seats open in a modal pop-up and start closed", async () => {
@@ -665,7 +701,7 @@ test("pop-up seats use the same compact layout, without a Connection pill", asyn
   for (const seat of seats) {
     same([...seat.children].map((el) => el.className), ["header", "presets", "actions"]);
     assert.equal(seat.querySelector(".extras"), null);
-    assert.equal(seat.querySelector(".icon-tile ha-icon").getAttribute("icon"), "mdi:seat-outline");
+    assert.ok(seat.querySelector(".icon-tile ha-icon").getAttribute("icon"));
   }
   assert.equal(seats[2].querySelector(".state").textContent, "Open • 100%");
   assert.equal(card.shadowRoot.querySelectorAll(".pill.connection").length, 1);
@@ -681,4 +717,77 @@ test("two seats without an All seats cover still get Connection and the seats bu
   assert.ok(header.querySelector(".pill.connection"));
   assert.ok(seatsToggle(card));
   same(titles(card), ["Left", "Middle"]);
+});
+
+const popupIcons = (card) =>
+  [...card.shadowRoot.querySelectorAll(".sheet .block .icon-tile ha-icon")].map((icon) => icon.getAttribute("icon"));
+const headerIcon = (card) => card.shadowRoot.querySelector("#content .icon-tile ha-icon").getAttribute("icon");
+
+test("pop-up seat icons show each seat's position, not one shared icon", async () => {
+  const window = load();
+  const card = await mount(window, {}, makeHass(THREE, DEFAULT_STATES()));
+  same(popupIcons(card), ["mdi:align-horizontal-left", "mdi:align-horizontal-center", "mdi:align-horizontal-right"]);
+  // The All seats header keeps the sofa icon.
+  assert.equal(headerIcon(card), "mdi:sofa");
+});
+
+test("pop-up seat icons follow the position key even when seats are renamed or reordered", async () => {
+  const window = load();
+  const info = {
+    ...THREE,
+    section_count: 2,
+    seats: [
+      { section: "2", name: "Mum", position: "right", entity_id: "cover.sofa_middle" },
+      { section: "1", name: "Dad", position: "left", entity_id: "cover.sofa_left" },
+    ],
+  };
+  const card = await mount(window, {}, makeHass(info, DEFAULT_STATES()));
+  same(popupIcons(card), ["mdi:align-horizontal-right", "mdi:align-horizontal-left"]);
+});
+
+test("four-seat sofas get distinct outer and inner seat icons", async () => {
+  const window = load();
+  const info = {
+    ...THREE,
+    section_count: 4,
+    seats: [
+      { section: "1", name: "Left", position: "left", entity_id: "cover.sofa_left" },
+      { section: "2", name: "Middle left", position: "middle_left", entity_id: "cover.sofa_middle" },
+      { section: "3", name: "Middle right", position: "middle_right", entity_id: "cover.sofa_right" },
+      { section: "4", name: "Right", position: "right", entity_id: "cover.sofa_far_right" },
+    ],
+  };
+  const states = { ...DEFAULT_STATES(), "cover.sofa_far_right": cover("open", 20) };
+  const card = await mount(window, {}, makeHass(info, states));
+  same(popupIcons(card), ["mdi:dock-left", "mdi:page-layout-sidebar-left", "mdi:page-layout-sidebar-right", "mdi:dock-right"]);
+});
+
+test("seats without a known position fall back to the generic seat icon", async () => {
+  const window = load();
+  const info = {
+    ...THREE,
+    seats: [
+      { section: "1", name: "Seat 1", position: null, entity_id: "cover.sofa_left" },
+      { section: "2", name: "Seat 2", entity_id: "cover.sofa_middle" },
+      { section: "3", name: "Seat 3", position: "toString", entity_id: "cover.sofa_right" },
+    ],
+  };
+  const card = await mount(window, {}, makeHass(info, DEFAULT_STATES()));
+  same(popupIcons(card), ["mdi:seat-outline", "mdi:seat-outline", "mdi:seat-outline"]);
+  const { AdjustableSofaSeatIcon: seatIcon } = window;
+  assert.equal(seatIcon("middle_left", false), "mdi:seat-outline");
+  assert.equal(seatIcon("middle", true), "mdi:seat-outline");
+  assert.equal(seatIcon("single", false), "mdi:sofa-single-outline");
+});
+
+test("a single-seat sofa keeps the sofa icon on the main card", async () => {
+  const window = load();
+  const info = {
+    motion_entity: "switch.sofa_connection",
+    all_seats_entity: null,
+    section_count: 1,
+    seats: [{ section: "1", name: "Seat", position: "single", entity_id: "cover.sofa_left" }],
+  };
+  const card = await mount(window, {}, makeHass(info, DEFAULT_STATES()));
+  assert.equal(headerIcon(card), "mdi:sofa");
 });

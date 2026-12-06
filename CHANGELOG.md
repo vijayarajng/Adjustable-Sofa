@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.12.6
+
+- The Individual seats pop-up shows each seat's position in its icon instead of the
+  same seat icon for every seat: left / middle / right alignment icons on two- and
+  three-seat sofas, and outer / inner dock icons on four-seat sofas. Unmapped seats
+  keep a plain seat icon. The All seats header and single-seat cards keep the sofa icon.
+- The `adjustable_sofa/hold` `info` response now includes a `position` for each seat
+  (`single`, `left`, `middle`, `right`, `middle_left`, `middle_right`, or `null` when
+  the seats are not mapped), so the icon does not depend on the seat's display name.
+- Quick controls text sizes follow the theme's `--ha-font-size-s` (default 12px, with
+  names one pixel larger), as Bubble Card's do.
+- The pop-up surface matches Bubble Card's: the theme's card colour at 88% opacity
+  and 2% lighter over a 10px blur, or `--bubble-pop-up-main-background-color` when the
+  theme sets it.
+
 ## 0.12.5
 
 Quick controls card colours now come from the same theme variables Bubble Card uses,

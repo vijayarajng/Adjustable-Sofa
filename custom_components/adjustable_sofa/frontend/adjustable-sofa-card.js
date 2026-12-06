@@ -1,4 +1,4 @@
-/* Adjustable Sofa 0.12.5. No libraries or extracted companion-app code. */
+/* Adjustable Sofa 0.12.6. No libraries or extracted companion-app code. */
 (() => {
   class HoldGesture {
     constructor(request, options = {}) {
@@ -863,6 +863,28 @@
   }
   globalThis.AdjustableSofaFavoritePresets = favoritePresets;
 
+  // Pop-up seat icons show where the seat sits, from the integration's stable position key
+  // rather than its display name. Two- and three-seat sofas use the alignment icons; four
+  // seats need two inner positions, which only the dock / sidebar family can show.
+  const SEAT_ICONS = {
+    single: "mdi:sofa-single-outline",
+    left: "mdi:align-horizontal-left",
+    middle: "mdi:align-horizontal-center",
+    right: "mdi:align-horizontal-right",
+  };
+  const FOUR_SEAT_ICONS = {
+    left: "mdi:dock-left",
+    middle_left: "mdi:page-layout-sidebar-left",
+    middle_right: "mdi:page-layout-sidebar-right",
+    right: "mdi:dock-right",
+  };
+  const SEAT_ICON_FALLBACK = "mdi:seat-outline";
+  function seatIcon(position, fourSeats) {
+    const icons = fourSeats ? FOUR_SEAT_ICONS : SEAT_ICONS;
+    return (typeof position === "string" && Object.hasOwn(icons, position) && icons[position]) || SEAT_ICON_FALLBACK;
+  }
+  globalThis.AdjustableSofaSeatIcon = seatIcon;
+
   function quickEl(tag, props = {}, ...children) {
     const node = document.createElement(tag);
     for (const [key, value] of Object.entries(props)) {
@@ -895,7 +917,12 @@
         // chains Bubble Card uses, so a theme styles this card exactly like its Bubble cards:
         // the card body from --secondary-background-color, buttons and icon tiles from
         // --card-background-color, each overridable by the theme's --bubble-* variables.
-        ":host{display:block;color:var(--primary-text-color);font-family:var(--ha-font-family-body,var(--primary-font-family,inherit));",
+        // Text uses Home Assistant's typography variables. The fallbacks are Bubble Card's
+        // sizes: 13px semi-bold names, 12px states and button labels. Names stay one step
+        // above --ha-font-size-s, so a theme's font scale moves them too.
+        ":host{display:block;color:var(--primary-text-color);font-family:var(--ha-font-family-body,var(--mdc-typography-body1-font-family,var(--primary-font-family,Roboto,sans-serif)));",
+        "--sofa-font-size-small:var(--ha-font-size-s,12px);",
+        "--sofa-font-size-name:calc(var(--sofa-font-size-small) + 1px);",
         "--sofa-radius:var(--bubble-border-radius,var(--ha-card-border-radius,12px));",
         "--sofa-button-radius:var(--bubble-sub-button-border-radius,var(--sofa-radius));",
         "--sofa-icon-radius:var(--bubble-icon-border-radius,var(--sofa-radius));",
@@ -904,37 +931,41 @@
         "--sofa-icon-background:var(--bubble-icon-background-color,var(--bubble-secondary-background-color,var(--card-background-color,var(--ha-card-background))));",
         "--sofa-icon-color:var(--bubble-accent-color,var(--state-cover-active-color,var(--primary-color)))}",
         "ha-card{display:block;padding:8px;container-type:inline-size;border-radius:var(--sofa-radius);background:var(--sofa-body-background)}",
-        "button{box-sizing:border-box;border:0;border-radius:var(--sofa-button-radius);background:var(--sofa-button-background);color:var(--primary-text-color);padding:0 8px;font:inherit;font-size:12px;cursor:pointer;min-height:36px;-webkit-tap-highlight-color:transparent}",
+        "button{box-sizing:border-box;border:0;border-radius:var(--sofa-button-radius);background:var(--sofa-button-background);color:var(--primary-text-color);padding:0 8px;font:inherit;font-size:var(--sofa-font-size-small);line-height:normal;cursor:pointer;min-height:36px;-webkit-tap-highlight-color:transparent}",
         "button:focus-visible{outline:2px solid var(--primary-color);outline-offset:2px}",
         "button:disabled{opacity:.45;cursor:default}button.active{background:var(--primary-color);color:var(--text-primary-color)}",
         "ha-icon{--mdc-icon-size:16px;display:inline-flex}",
         ".block{display:grid;gap:8px}",
         ".header{display:flex;align-items:center;gap:8px;min-width:0}",
-        // Sizes follow Bubble Card's large button: 42px icon tile, 13px name, 12px state,
-        // 36px buttons with 12px text.
-        ".head{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:12px;text-align:left;background:none;padding:0;min-height:56px}",
+        // Sizes follow Bubble Card's large button: 56px header row, 42px icon tile with a
+        // 24px icon, 18px text lines, 36px buttons and 8px gaps.
+        ".head{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:10px;text-align:left;background:none;padding:0;min-height:56px}",
         ".icon-tile{flex:none;display:flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:var(--sofa-icon-radius);background:var(--sofa-icon-background);color:var(--sofa-icon-color)}.icon-tile ha-icon{--mdc-icon-size:24px}",
-        ".names{display:grid;min-width:0;gap:2px}.title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-        ".state{font-size:12px;color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+        ".names{display:grid;min-width:0;line-height:18px}.title{font-size:var(--sofa-font-size-name);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+        ".state{font-size:var(--sofa-font-size-small);color:var(--secondary-text-color);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
         ".extras{flex:0 1 auto;display:flex;gap:8px;min-width:0}",
         ".pill{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 12px;white-space:nowrap;min-width:0}",
         ".seats{flex:none;display:flex;align-items:center;justify-content:center;min-width:56px;padding:0 16px}.seats ha-icon{--mdc-icon-size:20px}",
         ".presets{display:grid;grid-template-columns:repeat(var(--preset-columns,4),minmax(0,1fr));gap:8px}",
         ".actions{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:8px}.actions button{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0}",
         // Narrow cards: keep the Connection state, drop its label, and shrink the seats button.
-        "@container (max-width:400px){.pill .pill-label,.pill .pill-sep{display:none}.pill{padding:0 10px}.seats{min-width:44px;padding:0 10px}}",
+        "@container (max-width:260px){.pill .pill-label,.pill .pill-sep{display:none}.pill{padding:0 10px}.seats{min-width:44px;padding:0 10px}}",
         // The pop-up is a modal <dialog> in the browser's top layer, so dashboard cards that
         // use transforms or backdrop filters cannot clip or reposition it.
         ".scrim{position:fixed;inset:0;z-index:10;box-sizing:border-box;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;display:flex;align-items:center;justify-content:center;padding:16px;color:inherit;background:var(--mdc-dialog-scrim-color,rgba(0,0,0,.32))}",
         ".scrim[hidden],.scrim:not([open]){display:none}.scrim::backdrop{background:transparent}",
-        // Like Bubble Card's pop-up: the theme's card background over a strong blur of the
-        // dashboard, so see-through themes stay legible without a colour of our own.
-        ".dialog{box-sizing:border-box;display:flex;width:min(480px,100%);max-height:min(85vh,100%);border-radius:var(--ha-dialog-border-radius,var(--sofa-radius));overflow:hidden;background:var(--ha-card-background,var(--card-background-color));-webkit-backdrop-filter:blur(24px);backdrop-filter:blur(24px);box-shadow:var(--ha-card-box-shadow,none);animation:sofa-pop .18s ease-out}",
+        // Like Bubble Card's pop-up: the theme's card colour (--ha-card-background, else
+        // --card-background-color) at 88% opacity and 2% lighter, over a 10px blur of the
+        // dashboard, so even a theme with an opaque card colour gets a see-through pop-up.
+        // A theme can set --bubble-pop-up-main-background-color to choose the surface itself.
+        // Browsers without relative colours use the theme colour as it is.
+        ".dialog{box-sizing:border-box;display:flex;width:min(480px,100%);max-height:min(85vh,100%);border-radius:var(--ha-dialog-border-radius,var(--sofa-radius));overflow:hidden;background:var(--bubble-pop-up-main-background-color,var(--ha-card-background,var(--card-background-color)));-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:var(--ha-card-box-shadow,none);animation:sofa-pop .18s ease-out}",
+        "@supports (background:rgb(from red calc(r * 1.02) g b / 88%)){.dialog{background:var(--bubble-pop-up-main-background-color,rgb(from var(--ha-card-background,var(--card-background-color)) calc(r * 1.02) calc(g * 1.02) calc(b * 1.02) / 88%))}}",
         ".sheet{box-sizing:border-box;flex:1;display:grid;gap:8px;align-content:start;overflow:auto;overscroll-behavior:contain;padding:14px;color:var(--primary-text-color)}",
         // Header: a wide pill with an icon tile and the title, plus a separate round close button.
         ".dialog-head{position:relative;display:flex;align-items:center;gap:8px;margin-bottom:4px}",
         ".title-pill{flex:1;min-width:0;display:flex;align-items:center;gap:12px;min-height:48px;box-sizing:border-box;padding:3px 16px 3px 3px;border-radius:var(--sofa-radius);background:var(--sofa-body-background)}",
-        ".dialog-head h3{margin:0;font:inherit;font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
+        ".dialog-head h3{margin:0;font:inherit;font-size:var(--sofa-font-size-name);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
         ".close{flex:none;display:flex;align-items:center;justify-content:center;width:48px;min-height:48px;padding:0;border-radius:50%}.close ha-icon{--mdc-icon-size:20px}",
         // Each seat is its own panel with the same body colour as a Bubble card.
         ".sheet .block{gap:8px;padding:8px;border-radius:var(--sofa-radius);background:var(--sofa-body-background)}",
@@ -949,7 +980,7 @@
         ".sheet{padding:8px 16px calc(16px + env(safe-area-inset-bottom,0px))}",
         ".dialog-head{padding-top:14px}.handle{display:block;position:absolute;top:0;left:50%;transform:translateX(-50%);width:40px;height:5px;border-radius:3px;background:var(--divider-color)}}",
         "@media (prefers-reduced-motion:reduce){.dialog{animation:none}}",
-        "p{margin:6px 0;font-size:13px;line-height:1.4;color:var(--secondary-text-color)}p:empty{display:none}p.error{color:var(--error-color)}",
+        "p{margin:6px 0;font-size:var(--sofa-font-size-small);line-height:1.4;color:var(--secondary-text-color)}p:empty{display:none}p.error{color:var(--error-color)}",
         "</style><ha-card><div id='content'></div><p id='status' role='status' aria-live='polite'></p></ha-card>",
       ].join("");
     }
@@ -1112,7 +1143,9 @@
         quickEl("h3", { id: "seats-title", text: "Individual seats" }));
       const sheet = quickEl("div", { class: "sheet" },
         quickEl("div", { class: "dialog-head" }, quickEl("span", { class: "handle", "aria-hidden": "true" }), titlePill, close));
-      for (const seat of seats) sheet.append(this._block(seat.entity_id, seat.name, "mdi:seat-outline"));
+      const fourSeats = this._info.section_count === 4 ||
+        seats.some((seat) => seat.position === "middle_left" || seat.position === "middle_right");
+      for (const seat of seats) sheet.append(this._block(seat.entity_id, seat.name, seatIcon(seat.position, fourSeats)));
       const dialog = quickEl("div", { class: "dialog" }, sheet);
       scrim.append(dialog);
       scrim.addEventListener("click", (event) => { if (event.target === scrim) this._closeSeats(); });

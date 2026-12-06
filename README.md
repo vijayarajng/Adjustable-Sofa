@@ -63,7 +63,7 @@ If Adjustable Sofa is missing from the picker:
 
 1. Open Settings > Dashboards > top-right menu > Resources.
 2. Add this URL with type **JavaScript module**:
-   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.5`
+   `/adjustable_sofa_frontend/adjustable-sofa-card.js?v=0.12.6`
    Update an existing Adjustable Sofa resource instead of adding duplicate copies.
 3. Fully reload the page, then reopen Add card. If necessary, choose Manual and
    enter the following, then use Show visual editor to choose your sofa:
@@ -97,9 +97,11 @@ other add-on is not required. It is laid out like a compact Bubble Card button:
 
 **Individual seats** opens a pop-up styled like Bubble Card's adaptive dialog: a title
 pill with a round close button, then one compact panel per calibrated seat (name, state,
-presets and Open / Stop / Close) in your mapped physical order (1–4 seats). It is a
-centred dialog on larger screens and a bottom sheet on phones. Close it with its close
-button, Escape, or a tap outside it.
+presets and Open / Stop / Close) in your mapped physical order (1–4 seats). Each seat's
+icon shows where it sits on the sofa (left, middle or right; outer or inner on a
+four-seat sofa), taken from the seat mapping rather than the seat's name. Seats without
+a mapping show a plain seat icon. It is a centred dialog on larger screens and a bottom
+sheet on phones. Close it with its close button, Escape, or a tap outside it.
 
 The card has no theme of its own. It reads the same theme variables as Bubble Card, so
 it looks like your Bubble cards under any theme: the card body and the pop-up's seat
@@ -108,8 +110,10 @@ panels use `--secondary-background-color`, while buttons and icon tiles use
 Themes that set Bubble Card's own variables (`--bubble-main-background-color`,
 `--bubble-sub-button-background-color`, `--bubble-icon-background-color`,
 `--bubble-accent-color`, `--bubble-border-radius` and so on) style this card the same
-way. Like Bubble Card, the pop-up uses your theme's card background over a strong blur
-of the dashboard, so text behind it never shows through sharply.
+way. Text sizes follow the theme's `--ha-font-size-s`. Like Bubble Card, the pop-up
+uses your theme's card background at 88% opacity over a 10px blur of the dashboard
+(or `--bubble-pop-up-main-background-color` if your theme sets it), so text behind it
+never shows through sharply.
 
 Add it with Edit dashboard > Add card > **Adjustable Sofa Quick Controls**, then
 choose your sofa. Entities are found automatically. Or use YAML (the visual editor is
