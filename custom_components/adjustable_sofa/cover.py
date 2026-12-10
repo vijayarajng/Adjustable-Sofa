@@ -87,10 +87,11 @@ class SeatCover(_FavoritesMixin, SofaEntity, CoverEntity):
 
     @property
     def current_cover_position(self) -> int | None:
+        # Expose last/live estimate whenever present so HomeKit keeps a numeric Current
+        # during endpoint runs and after soft failures. Intermediate set_position still
+        # requires tracking inside the planner.
         seat = self.controller.positions.seat(self._section)
-        return (
-            round(seat.percent) if seat.state == "tracking" and seat.percent is not None else None
-        )
+        return round(seat.percent) if seat.percent is not None else None
 
     @property
     def is_closed(self) -> bool | None:
@@ -98,10 +99,7 @@ class SeatCover(_FavoritesMixin, SofaEntity, CoverEntity):
         return seat.percent == 0 if seat.state == "tracking" and seat.percent is not None else None
 
     def _moving_direction(self, direction: str) -> bool:
-        movement = self.controller.active_movement
-        return bool(
-            movement and movement[0] & (1 << (int(self._section) - 1)) and movement[1] == direction
-        )
+        return self.controller.section_commanded_direction(self._section) == direction
 
     @property
     def is_opening(self) -> bool:
@@ -156,7 +154,16 @@ class AllSeatsCover(_FavoritesMixin, SofaEntity, CoverEntity):
     def available(self) -> bool:
         return all(seat.calibrated for seat in self.controller.positions.seats.values())
 
-    def _known_positions(self) -> list[float] | None:
+    def _reported_positions(self) -> list[float] | None:
+        """Numeric percents for HomeKit Current, including live endpoint estimates."""
+        positions = []
+        for seat in self.controller.positions.seats.values():
+            if not seat.calibrated or seat.percent is None:
+                return None
+            positions.append(seat.percent)
+        return positions
+
+    def _tracking_positions(self) -> list[float] | None:
         positions = []
         for seat in self.controller.positions.seats.values():
             if not seat.calibrated or seat.state != "tracking" or seat.percent is None:
@@ -166,23 +173,27 @@ class AllSeatsCover(_FavoritesMixin, SofaEntity, CoverEntity):
 
     @property
     def current_cover_position(self) -> int | None:
-        positions = self._known_positions()
+        positions = self._reported_positions()
         return round(sum(positions) / len(positions)) if positions else None
 
     @property
     def is_closed(self) -> bool | None:
-        positions = self._known_positions()
+        positions = self._tracking_positions()
         return all(position == 0 for position in positions) if positions else None
 
     @property
     def is_opening(self) -> bool:
-        movement = self.controller.active_movement
-        return bool(movement and movement[1] == "extend")
+        return (
+            self.controller.group_running
+            and self.controller.group_batch_direction == "extend"
+        )
 
     @property
     def is_closing(self) -> bool:
-        movement = self.controller.active_movement
-        return bool(movement and movement[1] == "retract")
+        return (
+            self.controller.group_running
+            and self.controller.group_batch_direction == "retract"
+        )
 
     @property
     def extra_state_attributes(self) -> dict[str, object]:

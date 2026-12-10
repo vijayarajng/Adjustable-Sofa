@@ -124,6 +124,7 @@ class SofaController:
         self.hold_reserved = False
         self.calibration_reserved = False
         self._group_target: GroupPositionTarget | EndpointTarget | None = None
+        self._group_direction: str | None = None
         self._listeners: set[Callable[[], None]] = set()
         self.last_error: str | None = None
         self.release_failed = False
@@ -176,6 +177,47 @@ class SofaController:
     @property
     def group_target_position(self) -> float | None:
         return self._group_target.percent if self._group_target is not None else None
+
+    @property
+    def group_batch_direction(self) -> str | None:
+        """Direction for All seats cover state across batch gaps."""
+        if self.active_movement is not None:
+            return self.active_movement[1]
+        return self._group_direction if self._group_target is not None else None
+
+    def section_commanded_direction(self, section: str) -> str | None:
+        """Opening/closing for one seat, including All seats pauses between batches."""
+        if self.active_movement is not None:
+            mask, direction = self.active_movement
+            if mask & (1 << (int(section) - 1)):
+                return direction
+        plan = self._group_target
+        if plan is None:
+            return None
+        if isinstance(plan, EndpointTarget):
+            if section not in plan.seconds:
+                return None
+            seat = self.positions.seat(section)
+            if (
+                seat.state == "tracking"
+                and seat.percent == plan.percent
+                and section in plan.started
+                and plan.elapsed.get(section, 0) + 1e-6 >= plan.seconds[section]
+            ):
+                return None
+            return "extend" if plan.percent == 100 else "retract"
+        direction = plan.directions.get(section)
+        if direction is None:
+            return None
+        seat = self.positions.seat(section)
+        if seat.state != "tracking" or seat.percent is None:
+            return None
+        difference = plan.percent - seat.percent
+        if (direction == "extend" and difference <= 0) or (
+            direction == "retract" and difference >= 0
+        ):
+            return None
+        return direction
 
     @property
     def reverse_directions(self) -> bool:
@@ -637,6 +679,7 @@ class SofaController:
         admission: HoldAdmission | None = None
         stages = 0
         self._group_target = plan
+        self._group_direction = stage.direction
         try:
             self._changed()
             while stage is not None:
@@ -644,6 +687,8 @@ class SofaController:
                 # Each completed batch retires at least its shortest participant.
                 if stages >= self.count:
                     raise SofaError("position_small")
+                self._group_direction = stage.direction
+                self._changed()
                 await self._move(
                     stage.mask,
                     stage.direction,
@@ -666,11 +711,15 @@ class SofaController:
                     if isinstance(plan, EndpointTarget)
                     else self.positions.next_group_stage(plan)
                 )
+                if stage is not None:
+                    self._group_direction = stage.direction
+                    self._changed()
         except SofaError as err:
             if err.code != "stopped":
                 raise
         finally:
             self._group_target = None
+            self._group_direction = None
             self._changed()
 
     async def press(self, section: SeatSelection, direction: str) -> None:
@@ -905,6 +954,12 @@ class SofaController:
                 ):
                     tick = asyncio.get_running_loop().time()
                     await self._write(link, held_frame)
+                    if submitted and started is not None:
+                        elapsed = max(0.0, asyncio.get_running_loop().time() - started)
+                        if tracked is not None:
+                            self.positions.progress(tracked, elapsed)
+                        elif endpoint_target is not None:
+                            self.positions.progress_endpoint(endpoint_target, mask, elapsed)
                     wait = min(
                         deadline - asyncio.get_running_loop().time(),
                         REFRESH_MS / 1000 - (asyncio.get_running_loop().time() - tick),

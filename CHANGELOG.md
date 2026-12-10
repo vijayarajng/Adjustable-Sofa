@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.9
+
+- HomeKit-friendly cover state while timed moves run: keep exposing a numeric
+  `current_position` during full Open/Close (instead of clearing it while the
+  endpoint is in progress), keep opening/closing true across All seats batch
+  gaps so Target is not snapped mid-run, and advance the reported percent on the
+  travel-time estimate during the hold. Trust and endpoint anchoring still commit
+  only after successful release cleanup; intermediate targets still require a
+  tracking estimate.
+
 ## 0.12.8
 
 - Fix the Individual seats pop-up jumping when it opens on phones. The bottom sheet

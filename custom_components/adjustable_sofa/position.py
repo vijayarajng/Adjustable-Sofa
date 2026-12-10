@@ -77,6 +77,7 @@ class SeatEstimate:
 class TrackedMove:
     direction: str
     generations: dict[str, int]
+    starts: dict[str, float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +101,7 @@ class EndpointTarget:
     generations: dict[str, int]
     elapsed: dict[str, float] = field(default_factory=dict)
     started: set[str] = field(default_factory=set)
+    starts: dict[str, float] = field(default_factory=dict)
 
 
 class PositionEstimates:
@@ -186,14 +188,16 @@ class PositionEstimates:
         return ("extend" if difference > 0 else "retract"), seconds
 
     def begin(self, mask: int, direction: str) -> TrackedMove:
-        return TrackedMove(
-            direction,
-            {
-                section: seat.generation
-                for section, seat in self.seats.items()
-                if mask & (1 << (int(section) - 1))
-            },
-        )
+        generations: dict[str, int] = {}
+        starts: dict[str, float] = {}
+        for section, seat in self.seats.items():
+            if not mask & (1 << (int(section) - 1)):
+                continue
+            if seat.state != "tracking" or seat.percent is None:
+                continue
+            generations[section] = seat.generation
+            starts[section] = seat.percent
+        return TrackedMove(direction, generations, starts)
 
     def endpoint_target(self, sections: tuple[str, ...], target: float) -> EndpointTarget:
         target = target_percent(target)
@@ -240,8 +244,37 @@ class PositionEstimates:
                 seat.generation += 1
                 target.generations[section] = seat.generation
                 target.started.add(section)
+                # Keep a numeric cover position for HomeKit; motor timing still ignores it.
+                if section not in target.starts:
+                    if seat.percent is not None:
+                        target.starts[section] = seat.percent
+                    else:
+                        target.starts[section] = 0.0 if target.percent == 100 else 100.0
+                    seat.percent = target.starts[section]
                 seat.state, seat.reason = "unknown", "endpoint_in_progress"
         self._changed()
+
+    def progress_endpoint(self, target: EndpointTarget, mask: int, stage_seconds: float) -> None:
+        """Optimistic cover percent toward the endpoint; does not commit the reference."""
+        self.validate_endpoint(target)
+        changed = False
+        for section, full in target.seconds.items():
+            if not mask & (1 << (int(section) - 1)) or section not in target.started:
+                continue
+            seat = self.seat(section)
+            start = target.starts.get(section)
+            if start is None or seat.generation != target.generations.get(section):
+                continue
+            buffer = seat.opening_buffer if target.percent == 100 else seat.closing_buffer
+            calibrated = max(MIN_MOVE_SECONDS, full - buffer)
+            total = target.elapsed.get(section, 0) + max(0.0, stage_seconds)
+            ratio = min(1.0, total / calibrated)
+            new_percent = start + (target.percent - start) * ratio
+            if seat.percent is None or round(seat.percent) != round(new_percent):
+                changed = True
+            seat.percent = new_percent
+        if changed:
+            self._changed()
 
     def finish_endpoint(self, target: EndpointTarget, mask: int, seconds: float) -> None:
         """Re-anchor only after uninterrupted travel and successful release cleanup."""
@@ -310,16 +343,46 @@ class PositionEstimates:
                 )
         return None
 
-    def finish(self, move: TrackedMove, seconds: float) -> None:
+    def progress(self, move: TrackedMove, seconds: float) -> None:
+        """Advance cover percent from each seat's start for live HomeKit Current updates."""
+        changed = False
         for section, generation in move.generations.items():
             seat = self.seats[section]
-            if seat.generation != generation or seat.state != "tracking" or seat.percent is None:
+            start = move.starts.get(section)
+            if (
+                start is None
+                or seat.generation != generation
+                or seat.state != "tracking"
+            ):
                 continue
             full = seat.opening if move.direction == "extend" else seat.closing
             assert full is not None
-            delta = seconds / full * 100
+            delta = max(0.0, seconds) / full * 100
+            new_percent = min(
+                100.0, max(0.0, start + (delta if move.direction == "extend" else -delta))
+            )
+            if seat.percent is None or round(seat.percent) != round(new_percent):
+                changed = True
+            seat.percent = new_percent
+        if changed:
+            self._changed()
+
+    def finish(self, move: TrackedMove, seconds: float) -> None:
+        # Same absolute-from-start math as progress so live ticks cannot drift the commit.
+        for section, generation in move.generations.items():
+            seat = self.seats[section]
+            start = move.starts.get(section)
+            if (
+                start is None
+                or seat.generation != generation
+                or seat.state != "tracking"
+            ):
+                continue
+            full = seat.opening if move.direction == "extend" else seat.closing
+            assert full is not None
+            delta = max(0.0, seconds) / full * 100
             seat.percent = min(
-                100.0, max(0.0, seat.percent + (delta if move.direction == "extend" else -delta))
+                100.0, max(0.0, start + (delta if move.direction == "extend" else -delta))
             )
         self._changed()
 

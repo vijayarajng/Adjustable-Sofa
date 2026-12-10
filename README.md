@@ -256,9 +256,13 @@ restore the endpoint, while intermediate targets require a known reference.
 
 A cover may similarly report an error if the sofa is in One-touch or calibration
 is active. Timed movement remains Jog-only. Opening/closing states describe HA's
-commanded movement; the percentage updates after command cleanup rather than
-continuously during travel. A failed connect sends no motor command. A failed
-motor write/release never triggers automatic reconnection and retry.
+commanded movement for the whole request, including All seats pauses between
+batches, so HomeKit does not snap Target back to Current mid-run. The reported
+cover percentage advances on a travel-time estimate during the hold (for HomeKit
+Current) and is committed after successful release cleanup. Full Open/Close runs
+keep exposing a numeric Current while the endpoint is in progress instead of
+clearing it. A failed connect sends no motor command. A failed motor
+write/release never triggers automatic reconnection and retry.
 
 **Recalibration updates the same cover.** Manual time edits replace its rates
 and require a new closed reference. Successful guided recalibration saves both
