@@ -30,6 +30,7 @@ from .const import (
     TAP_SECONDS,
     WRITE_TIMEOUT,
 )
+from .cover_settle import COVER_POSITION_SETTLE_SECONDS, PendingCoverTarget
 from .errors import SofaError
 from .position import (
     MAX_TRAVEL_SECONDS,
@@ -125,6 +126,8 @@ class SofaController:
         self.calibration_reserved = False
         self._group_target: GroupPositionTarget | EndpointTarget | None = None
         self._group_direction: str | None = None
+        self._pending_cover = PendingCoverTarget()
+        self._cover_position_running = False
         self._listeners: set[Callable[[], None]] = set()
         self.last_error: str | None = None
         self.release_failed = False
@@ -458,6 +461,7 @@ class SofaController:
 
     async def disable_motion(self) -> None:
         self._enabled = False
+        self._pending_cover.cancel()
         self._interrupt()
         self._changed()
         # The active gesture releases before this returns. No neutral is sent if idle.
@@ -614,28 +618,76 @@ class SofaController:
         )
 
     async def cover_to_position(self, section: str, target: float) -> None:
-        """One cover request owns connection setup and its subsequent Jog move."""
+        """One cover request owns connection setup and its subsequent Jog move.
+
+        Rapid repeats, such as an Apple Home slider, wait briefly and run only
+        the latest percentage.
+        """
         target = target_percent(target)
         self._check()
+        self.validate_move(section, "extend", 0.1)
+        self.positions.seat(section)
+        await self._settle_cover_position(section, target)
+
+    async def _settle_cover_position(self, scope: str, target: float) -> None:
+        seq = self._pending_cover.replace(scope, target)
+        await asyncio.sleep(COVER_POSITION_SETTLE_SECONDS)
+        claimed = self._pending_cover.claim(seq)
+        if claimed is None:
+            return
+        scope, target = claimed
+        await self._execute_cover_position(seq, scope, target)
+
+    async def _execute_cover_position(self, seq: int, scope: str, target: float) -> None:
+        self._check()
+        if self._cover_position_running:
+            self._interrupt()
+            while self._cover_position_running:
+                await asyncio.sleep(0.02)
+                self._check()
+                if seq != self._pending_cover.seq:
+                    return
+        if seq != self._pending_cover.seq:
+            return
+        if scope == "all":
+            await self._cover_all_to_position_now(seq, target)
+            return
+        await self._cover_section_now(seq, scope, target)
+
+    def _cover_still_requested(self, seq: int) -> bool:
+        return seq == self._pending_cover.seq
+
+    async def _cover_section_now(self, seq: int, section: str, target: float) -> None:
+        self._check()
+        if not self._cover_still_requested(seq):
+            return
         mask = self.validate_move(section, "extend", 0.1)
         seat = self.positions.seat(section)
         if self.busy:
             raise SofaError("hold_busy")
-        if target in (0, 100):
-            await self._endpoint_position(section, target, auto_connect=True)
-            return
-        plan = self.positions.plan(section, target)
-        if plan is None:
-            return
-        await self._move(
-            mask,
-            plan[0],
-            plan[1],
-            self._epoch,
-            allowed_modes=(0,),
-            position_target=(section, target, seat.generation),
-            auto_connect=True,
-        )
+        self._cover_position_running = True
+        try:
+            if not self._cover_still_requested(seq):
+                return
+            if target in (0, 100):
+                await self._endpoint_position(section, target, auto_connect=True)
+                return
+            plan = self.positions.plan(section, target)
+            if plan is None:
+                return
+            if not self._cover_still_requested(seq):
+                return
+            await self._move(
+                mask,
+                plan[0],
+                plan[1],
+                self._epoch,
+                allowed_modes=(0,),
+                position_target=(section, target, seat.generation),
+                auto_connect=True,
+            )
+        finally:
+            self._cover_position_running = False
 
     async def _endpoint_position(self, section: str, target: float, *, auto_connect: bool) -> None:
         plan = self.positions.endpoint_target((section,), target)
@@ -659,10 +711,23 @@ class SofaController:
 
     async def cover_all_to_position(self, target: float) -> None:
         """Coordinate calibrated batches without changing a mask during a hold."""
+        target = target_percent(target)
         self._check()
+        await self._settle_cover_position("all", target)
+
+    async def _cover_all_to_position_now(self, seq: int, target: float) -> None:
+        self._check()
+        if not self._cover_still_requested(seq):
+            return
         if self.busy:
             raise SofaError("hold_busy")
-        target = target_percent(target)
+        self._cover_position_running = True
+        try:
+            await self._cover_all_batches(seq, target)
+        finally:
+            self._cover_position_running = False
+
+    async def _cover_all_batches(self, seq: int, target: float) -> None:
         plan: GroupPositionTarget | EndpointTarget
         if target in (0, 100):
             plan = self.positions.endpoint_target(tuple(self.positions.seats), target)
@@ -674,6 +739,8 @@ class SofaController:
             else self.positions.next_group_stage(plan)
         )
         if stage is None:
+            return
+        if not self._cover_still_requested(seq):
             return
         epoch = self._epoch
         admission: HoldAdmission | None = None
@@ -1002,6 +1069,8 @@ class SofaController:
                                 )
                             except SofaError as err:
                                 failure = err
+                        elif cancel.is_set() or epoch != self._epoch:
+                            self.positions.release_endpoint_progress(endpoint_target)
                     elif (
                         failure is None
                         and tracked is not None
@@ -1021,6 +1090,7 @@ class SofaController:
                 raise failure
 
     async def stop(self) -> None:
+        self._pending_cover.cancel()
         self._interrupt()
         async with self._operation_lock:
             # Never reconnect an old gesture or send to an unverified receiver.
@@ -1038,6 +1108,7 @@ class SofaController:
 
     async def disconnect(self) -> None:
         self._enabled = False
+        self._pending_cover.cancel()
         self._interrupt()
         self._changed()
         async with self._operation_lock:

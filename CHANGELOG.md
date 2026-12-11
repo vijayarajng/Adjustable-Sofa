@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.12.10
+
+- Apple Home's position slider sends several targets while it moves. Cover
+  position commands now wait until the percentage settles, then run one timed
+  move to the latest value, including a full 0% or 100% stroke with its extra
+  endpoint time. A new percentage replaces a cover move already in progress.
+  Stopping a full stroke early keeps the live percent instead of dropping the
+  estimate.
+
 ## 0.12.9
 
 - HomeKit-friendly cover state while timed moves run: keep exposing a numeric

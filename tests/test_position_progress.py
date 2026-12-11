@@ -98,6 +98,19 @@ class PositionProgressTests(unittest.TestCase):
         self.assertEqual(seat.state, "tracking")
         self.assertEqual(seat.percent, 100.0)
 
+    def test_cancelled_endpoint_keeps_the_live_percent(self) -> None:
+        self._calibrate("1", opening=10.0)
+        self.positions.seat("1").percent = 0.0
+        target = self.positions.endpoint_target(("1",), 100)
+        self.positions.begin_endpoint(target, 0b01)
+        self.positions.progress_endpoint(target, 0b01, 4.0)
+        self.positions.release_endpoint_progress(target)
+        seat = self.positions.seat("1")
+        self.assertEqual(seat.state, "tracking")
+        self.assertEqual(seat.reason, "endpoint_interrupted")
+        self.assertAlmostEqual(seat.percent, 40.0)
+        self.assertIsNotNone(self.positions.plan("1", 70.0))
+
     def test_endpoint_without_prior_percent_assumes_opposite_end_for_display(self) -> None:
         self.positions.configure("1", 10.0, 10.0)
         target = self.positions.endpoint_target(("1",), 0)

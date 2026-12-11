@@ -261,7 +261,10 @@ batches, so HomeKit does not snap Target back to Current mid-run. The reported
 cover percentage advances on a travel-time estimate during the hold (for HomeKit
 Current) and is committed after successful release cleanup. Full Open/Close runs
 keep exposing a numeric Current while the endpoint is in progress instead of
-clearing it. A failed connect sends no motor command. A failed motor
+clearing it. Apple Home writes several target positions while its slider moves;
+those calls wait until the percentage stops changing, then one timed move runs
+to the last value. A later percentage replaces a cover move already in progress.
+A failed connect sends no motor command. A failed motor
 write/release never triggers automatic reconnection and retry.
 
 **Recalibration updates the same cover.** Manual time edits replace its rates
@@ -326,8 +329,10 @@ extra margin is added. Already-completed
 seats do not continue into later batches.
 
 Stop, disconnect, cancellation, failed writes/releases or changed estimate
-generations prevent an unfinished seat from being marked at the endpoint. It
-stays unknown and can recover with another explicit full Open/Close request.
+generations prevent an unfinished seat from being marked at the endpoint.
+A clean stop or a replacement target keeps the live travel-time percent and
+does not record 0% or 100%. Disconnect and failed release still leave that
+seat unknown until another explicit full Open/Close request.
 Seats completed in an earlier successful batch retain their endpoint estimate
 after an explicit Stop. Transport failures retain the existing sofa-wide
 position-invalidation behavior.

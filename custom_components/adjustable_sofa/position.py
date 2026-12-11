@@ -298,6 +298,29 @@ class PositionEstimates:
                     target.generations[section] = seat.generation
         self._changed()
 
+    def release_endpoint_progress(self, target: EndpointTarget) -> None:
+        """Keep the live percent when a full stroke is cancelled before it finishes.
+
+        This does not record the 0%/100% anchor. Disconnects and failed releases
+        still leave the seat unknown.
+        """
+        changed = False
+        for section in target.started:
+            seat = self.seat(section)
+            if (
+                seat.percent is None
+                or seat.reason != "endpoint_in_progress"
+                or seat.generation != target.generations.get(section)
+            ):
+                continue
+            seat.state = "tracking"
+            seat.reason = "endpoint_interrupted"
+            seat.generation += 1
+            target.generations[section] = seat.generation
+            changed = True
+        if changed:
+            self._changed()
+
     def group_target(self, target: float) -> GroupPositionTarget:
         target = target_percent(target)
         directions = {}
