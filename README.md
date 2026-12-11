@@ -368,10 +368,11 @@ their covers and in the All seats entity's `positions` attributes.
 The verified protocol holds one direction for a constant selected-seat mask.
 Same-direction seats start together. Each batch runs until the shortest required
 travel completes, then its whole selected mask receives the normal neutral release
-and full cleanup. Seats still short of target resume in the next batch. Different
-required directions run in separate phases, closing first, then opening. This
-introduces brief pauses, including the normal 800 ms release tail, between batches.
-No independent seat-stop command or mask change during a held gesture is assumed.
+and full cleanup. Seats still short of target resume together in the next batch.
+Different required directions run in separate phases, closing first, then opening.
+This introduces brief pauses, including the normal 800 ms release tail, between
+batches. No independent seat-stop command or mask change during a held gesture
+is assumed.
 
 Example: all seats start at 0%, full opening times are 10, 20 and 30 seconds,
 and the shared target is 50%:
@@ -392,7 +393,7 @@ Intermediate stages use calibration up to 60 seconds; endpoint stages can includ
 up to 10 additional buffer seconds. There is at most one stage per advertised seat,
 plus status/write/release cleanup and the existing minimum-hold rounding.
 
-Intermediate group targets require every seat to have a known position.
+Intermediate group targets use each seat's displayed percent, including a seat whose estimate was not marked tracking. A seat with no percent at all is left out.
 Endpoint group targets require calibration but can start from unknown positions. The cover stays
 available offline when all seats are calibrated, connects on demand, verifies SF
 identity and fresh Jog mode, and reuses the same link for later stages. It does

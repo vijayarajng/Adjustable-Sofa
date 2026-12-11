@@ -329,9 +329,14 @@ class PositionEstimates:
         for section, seat in self.seats.items():
             if not seat.calibrated:
                 raise SofaError("position_calibration")
-            # One unknown seat must not reject the whole All seats slider.
-            if seat.state != "tracking" or seat.percent is None:
+            # A displayed percent is enough. One unknown-but-visible seat, such as
+            # a middle seat still shown closed, must still be commanded.
+            if seat.percent is None:
                 continue
+            if seat.state != "tracking":
+                seat.state = "tracking"
+                seat.reason = "group_position"
+                seat.generation += 1
             tracking = True
             generations[section] = seat.generation
             if abs(target - seat.percent) >= 1e-9:
@@ -347,7 +352,7 @@ class PositionEstimates:
                 raise SofaError("position_unknown")
 
     def next_group_stage(self, target: GroupPositionTarget) -> PositionStage | None:
-        """Release a whole constant-mask batch when its shortest move completes."""
+        """Move every same-direction seat together until the shortest one arrives."""
         self.validate_group(target)
         remaining: dict[str, list[tuple[int, float]]] = {"retract": [], "extend": []}
         for section, direction in target.directions.items():
@@ -367,7 +372,9 @@ class PositionEstimates:
         for direction in ("retract", "extend"):
             if batch := remaining[direction]:
                 return PositionStage(
-                    sum(mask for mask, _ in batch), direction, min(seconds for _, seconds in batch)
+                    sum(mask for mask, _ in batch),
+                    direction,
+                    min(seconds for _, seconds in batch),
                 )
         return None
 

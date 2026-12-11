@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.12
+
+- All seats keeps one shared mask: every seat that needs the same direction
+  moves together. A seat that still has a displayed percent stays in that mask
+  even when its estimate was not marked tracking, so one closed seat is not
+  left out of the simultaneous move.
+
 ## 0.12.11
 
 - The All seats HomeKit slider runs one shared move again. Individual seat
