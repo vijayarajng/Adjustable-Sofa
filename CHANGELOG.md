@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.11
+
+- The All seats HomeKit slider runs one shared move again. Individual seat
+  updates while that move is active no longer cancel it, and All seats reports
+  opening or closing from the average versus the target so HomeKit does not
+  rewrite a mid percentage to 0% or 100%. One seat without a known position no
+  longer blocks the seats that still have one.
+
 ## 0.12.10
 
 - Apple Home's position slider sends several targets while it moves. Cover

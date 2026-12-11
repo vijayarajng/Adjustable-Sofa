@@ -325,14 +325,19 @@ class PositionEstimates:
         target = target_percent(target)
         directions = {}
         generations = {}
+        tracking = False
         for section, seat in self.seats.items():
             if not seat.calibrated:
                 raise SofaError("position_calibration")
+            # One unknown seat must not reject the whole All seats slider.
             if seat.state != "tracking" or seat.percent is None:
-                raise SofaError("position_unknown")
+                continue
+            tracking = True
             generations[section] = seat.generation
             if abs(target - seat.percent) >= 1e-9:
                 directions[section] = "extend" if target > seat.percent else "retract"
+        if not tracking:
+            raise SofaError("position_unknown")
         return GroupPositionTarget(target, directions, generations)
 
     def validate_group(self, target: GroupPositionTarget) -> None:

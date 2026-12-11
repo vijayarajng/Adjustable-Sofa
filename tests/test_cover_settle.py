@@ -46,6 +46,18 @@ class PendingCoverTargetTests(unittest.TestCase):
         asyncio.run(burst())
         self.assertEqual(ran, [("1", 50)])
 
+    def test_one_cover_does_not_drop_another_covers_target(self) -> None:
+        pending = settle.PendingCoverTarget()
+        seat = pending.replace("1", 10)
+        shared = pending.replace("all", 40)
+        self.assertEqual(pending.claim(seat), ("1", 10))
+        self.assertEqual(pending.claim(shared), ("all", 40))
+
+    def test_all_seats_direction_follows_the_average(self) -> None:
+        self.assertEqual(settle.group_cover_direction(30, 80), "extend")
+        self.assertEqual(settle.group_cover_direction(80, 30), "retract")
+        self.assertIsNone(settle.group_cover_direction(50, 50))
+
 
 if __name__ == "__main__":
     unittest.main()

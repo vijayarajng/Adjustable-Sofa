@@ -111,6 +111,19 @@ class PositionProgressTests(unittest.TestCase):
         self.assertAlmostEqual(seat.percent, 40.0)
         self.assertIsNotNone(self.positions.plan("1", 70.0))
 
+    def test_group_target_skips_an_unknown_seat(self) -> None:
+        self._calibrate("1", opening=10.0, closing=10.0)
+        self._calibrate("2", opening=10.0, closing=10.0)
+        self.positions.seat("1").percent = 0.0
+        self.positions.invalidate_seat("2", "remote_or_app_used")
+        plan = self.positions.group_target(50)
+        self.assertEqual(plan.directions, {"1": "extend"})
+        self.assertNotIn("2", plan.generations)
+        stage = self.positions.next_group_stage(plan)
+        self.assertIsNotNone(stage)
+        assert stage is not None
+        self.assertEqual(stage.mask, 0b01)
+
     def test_endpoint_without_prior_percent_assumes_opposite_end_for_display(self) -> None:
         self.positions.configure("1", 10.0, 10.0)
         target = self.positions.endpoint_target(("1",), 0)

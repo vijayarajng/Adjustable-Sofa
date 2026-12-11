@@ -30,7 +30,11 @@ from .const import (
     TAP_SECONDS,
     WRITE_TIMEOUT,
 )
-from .cover_settle import COVER_POSITION_SETTLE_SECONDS, PendingCoverTarget
+from .cover_settle import (
+    COVER_POSITION_SETTLE_SECONDS,
+    PendingCoverTarget,
+    group_cover_direction,
+)
 from .errors import SofaError
 from .position import (
     MAX_TRAVEL_SECONDS,
@@ -128,6 +132,7 @@ class SofaController:
         self._group_direction: str | None = None
         self._pending_cover = PendingCoverTarget()
         self._cover_position_running = False
+        self._all_cover_depth = 0
         self._listeners: set[Callable[[], None]] = set()
         self.last_error: str | None = None
         self.release_failed = False
@@ -183,13 +188,33 @@ class SofaController:
 
     @property
     def group_batch_direction(self) -> str | None:
-        """Direction for All seats cover state across batch gaps."""
+        """Direction for the All seats percentage across batch gaps.
+
+        HomeKit compares that one percentage with the target. Follow the target
+        versus the mean, including while a batch moves the opposite way.
+        """
+        plan = self._group_target
+        if isinstance(plan, GroupPositionTarget):
+            percents = [
+                seat.percent
+                for seat in self.positions.seats.values()
+                if seat.percent is not None
+            ]
+            if not percents:
+                return None
+            return group_cover_direction(sum(percents) / len(percents), plan.percent)
+        if isinstance(plan, EndpointTarget):
+            return "extend" if plan.percent == 100 else "retract"
         if self.active_movement is not None:
             return self.active_movement[1]
-        return self._group_direction if self._group_target is not None else None
+        return self._group_direction if plan is not None else None
 
     def section_commanded_direction(self, section: str) -> str | None:
         """Opening/closing for one seat, including All seats pauses between batches."""
+        # All seats owns the sofa. Individual opening/closing makes HomeKit write
+        # those seats again and cancel the shared move.
+        if self._all_cover_depth:
+            return None
         if self.active_movement is not None:
             mask, direction = self.active_movement
             if mask & (1 << (int(section) - 1)):
@@ -627,6 +652,8 @@ class SofaController:
         self._check()
         self.validate_move(section, "extend", 0.1)
         self.positions.seat(section)
+        if self._all_cover_depth:
+            return
         await self._settle_cover_position(section, target)
 
     async def _settle_cover_position(self, scope: str, target: float) -> None:
@@ -640,26 +667,28 @@ class SofaController:
 
     async def _execute_cover_position(self, seq: int, scope: str, target: float) -> None:
         self._check()
+        if scope != "all" and self._all_cover_depth:
+            return
         if self._cover_position_running:
             self._interrupt()
             while self._cover_position_running:
                 await asyncio.sleep(0.02)
                 self._check()
-                if seq != self._pending_cover.seq:
+                if not self._pending_cover.current(scope, seq):
                     return
-        if seq != self._pending_cover.seq:
+        if not self._pending_cover.current(scope, seq):
             return
         if scope == "all":
             await self._cover_all_to_position_now(seq, target)
             return
         await self._cover_section_now(seq, scope, target)
 
-    def _cover_still_requested(self, seq: int) -> bool:
-        return seq == self._pending_cover.seq
+    def _cover_still_requested(self, scope: str, seq: int) -> bool:
+        return self._pending_cover.current(scope, seq)
 
     async def _cover_section_now(self, seq: int, section: str, target: float) -> None:
         self._check()
-        if not self._cover_still_requested(seq):
+        if not self._cover_still_requested(section, seq):
             return
         mask = self.validate_move(section, "extend", 0.1)
         seat = self.positions.seat(section)
@@ -667,7 +696,7 @@ class SofaController:
             raise SofaError("hold_busy")
         self._cover_position_running = True
         try:
-            if not self._cover_still_requested(seq):
+            if not self._cover_still_requested(section, seq):
                 return
             if target in (0, 100):
                 await self._endpoint_position(section, target, auto_connect=True)
@@ -675,7 +704,7 @@ class SofaController:
             plan = self.positions.plan(section, target)
             if plan is None:
                 return
-            if not self._cover_still_requested(seq):
+            if not self._cover_still_requested(section, seq):
                 return
             await self._move(
                 mask,
@@ -713,11 +742,15 @@ class SofaController:
         """Coordinate calibrated batches without changing a mask during a hold."""
         target = target_percent(target)
         self._check()
-        await self._settle_cover_position("all", target)
+        self._all_cover_depth += 1
+        try:
+            await self._settle_cover_position("all", target)
+        finally:
+            self._all_cover_depth -= 1
 
     async def _cover_all_to_position_now(self, seq: int, target: float) -> None:
         self._check()
-        if not self._cover_still_requested(seq):
+        if not self._cover_still_requested("all", seq):
             return
         if self.busy:
             raise SofaError("hold_busy")
@@ -740,7 +773,7 @@ class SofaController:
         )
         if stage is None:
             return
-        if not self._cover_still_requested(seq):
+        if not self._cover_still_requested("all", seq):
             return
         epoch = self._epoch
         admission: HoldAdmission | None = None

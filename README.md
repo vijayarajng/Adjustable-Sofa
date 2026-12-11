@@ -264,6 +264,9 @@ keep exposing a numeric Current while the endpoint is in progress instead of
 clearing it. Apple Home writes several target positions while its slider moves;
 those calls wait until the percentage stops changing, then one timed move runs
 to the last value. A later percentage replaces a cover move already in progress.
+The All seats slider keeps that shared move if HomeKit also writes the individual
+seats, and its opening/closing state follows the average so a mid target is not
+rewritten to fully open or closed.
 A failed connect sends no motor command. A failed motor
 write/release never triggers automatic reconnection and retry.
 
